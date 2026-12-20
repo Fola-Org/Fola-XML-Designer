@@ -1,0 +1,24 @@
+[package]
+name = "fola-xml-designer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Fola XML Designer - a Material 3 Expressive UI design program: Figma-style canvas, XML (.fxd) documents and XML animations."
+license = "GPL-3.0-or-later"
+authors = ["xREJENx"]
+repository = "https://github.com/Fola-Org/Fola-XML-Designer"
+readme = "README.md"
+keywords = ["gui", "design", "xml", "material3", "figma"]
+categories = ["graphics", "gui"]
+
+[dependencies]
+eframe = "0.38.1"
+egui = "0.38.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+quick-xml = "0.42"
+rfd = "0.18"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "symbols"

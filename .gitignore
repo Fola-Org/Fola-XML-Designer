@@ -1,0 +1,12 @@
+# Rust
+/target
+Build/
+**/*.rs.bk
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
