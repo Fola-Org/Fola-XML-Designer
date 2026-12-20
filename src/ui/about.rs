@@ -17,7 +17,8 @@ pub fn show(app: &mut DesignerApp, ctx: &Context) {
             ui.label(
                 egui::RichText::new(
                     "A Material 3 Expressive UI design program: design in XML, animate in XML, \
-                     edit on a Figma-style canvas. Documents are .fxd XML files.",
+                     edit on a Figma-style canvas. Projects are .fxd files; import/export \
+                     designs as plain .xml files.",
                 )
                 .weak(),
             );
@@ -32,9 +33,11 @@ pub fn show(app: &mut DesignerApp, ctx: &Context) {
                     ("Ctrl+G / Ctrl+Shift+G", "Group / Ungroup"),
                     ("Ctrl+Shift+K", "Create component from group"),
                     ("Ctrl+S / Ctrl+Shift+S", "Save / Save As (.fxd)"),
-                    ("Ctrl+O / Ctrl+N", "Open / New"),
+                    ("Ctrl+O / Ctrl+N", "Open .fxd / New"),
+                    ("Ctrl+I / Ctrl+Shift+E", "Import XML / Export as XML"),
+                    ("Ctrl+E", "Examine XML popup"),
                     ("F", "Zoom to fit"),
-                    ("Ctrl+wheel", "Zoom; wheel = pan"),
+                    ("Ctrl + scroll", "Zoom toward the cursor; plain scroll pans"),
                     ("Arrows / Shift+Arrows", "Nudge 1px / 10px"),
                     ("Enter", "Play animations"),
                     ("Del / Esc", "Delete / deselect"),

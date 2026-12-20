@@ -14,13 +14,19 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
     });
     egui::Panel::bottom("statusbar").show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if app.dirty { "\u{25cf} unsaved" } else { "saved" })
+            ui.label(
+                RichText::new(if app.dirty {
+                    "\u{25cf} unsaved"
+                } else {
+                    "saved"
+                })
                 .color(if app.dirty {
                     egui::Color32::from_rgb(0xff, 0xb7, 0x4d)
                 } else {
                     app.theme.faint_text
                 })
-                .small());
+                .small(),
+            );
             ui.separator();
             let sel = match app.selection.len() {
                 0 => "nothing selected".to_string(),
@@ -63,7 +69,11 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
             );
             ui.separator();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(app.status.as_str()).small().color(app.theme.faint_text));
+                ui.label(
+                    RichText::new(app.status.as_str())
+                        .small()
+                        .color(app.theme.faint_text),
+                );
             });
         });
     });
@@ -72,20 +82,28 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
 fn menu_buttons(app: &mut DesignerApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.menu_button("File", |ui| {
-            if ui.button("New").clicked() {
+            if ui.button("New  (Ctrl+N)").clicked() {
                 app.queue(Command::New);
             }
-            if ui.button("Open...  (Ctrl+O)").clicked() {
+            ui.separator();
+            if ui.button("Open .fxd...  (Ctrl+O)").clicked() {
                 app.queue(Command::Open);
             }
-            if ui.button("Save  (Ctrl+S)").clicked() {
-                app.queue(Command::Save);
-            }
-            if ui.button("Save As...  (.fxd)").clicked() {
-                app.queue(Command::SaveAs);
+            if ui.button("Import XML...  (Ctrl+I)").clicked() {
+                app.queue(Command::Import);
             }
             ui.separator();
-            if ui.button("Examine XML...  (Ctrl+E)").clicked() {
+            if ui.button("Save .fxd  (Ctrl+S)").clicked() {
+                app.queue(Command::Save);
+            }
+            if ui.button("Save As... (.fxd)  (Ctrl+Shift+S)").clicked() {
+                app.queue(Command::SaveAs);
+            }
+            if ui.button("Export as XML...  (Ctrl+Shift+E)").clicked() {
+                app.queue(Command::Export);
+            }
+            ui.separator();
+            if ui.button("Examine XML  (Ctrl+E)").clicked() {
                 app.show_xml = !app.show_xml;
                 if app.show_xml {
                     app.xml_text = crate::xml::save_fxd(&app.design);
@@ -120,7 +138,10 @@ fn menu_buttons(app: &mut DesignerApp, ui: &mut egui::Ui) {
                 app.queue(Command::Ungroup);
             }
             ui.separator();
-            if ui.button("Create component from group  (Ctrl+Shift+K)").clicked() {
+            if ui
+                .button("Create component from group  (Ctrl+Shift+K)")
+                .clicked()
+            {
                 app.queue(Command::CreateComponent);
             }
             if ui.button("Detach instance").clicked() {
@@ -148,8 +169,7 @@ fn menu_buttons(app: &mut DesignerApp, ui: &mut egui::Ui) {
                 app.queue(Command::Stop);
             }
             ui.separator();
-            let can_add = app.selection.len() == 1
-                && app.design.elem(&app.selection[0]).is_some();
+            let can_add = app.selection.len() == 1 && app.design.elem(&app.selection[0]).is_some();
             if ui
                 .add_enabled(can_add, egui::Button::new("Add animation to selection"))
                 .clicked()
@@ -175,12 +195,18 @@ fn menu_buttons(app: &mut DesignerApp, ui: &mut egui::Ui) {
                 }
             });
             ui.menu_button("Mode", |ui| {
-                if ui.add(egui::Button::new("Light").selected(!app.design.dark)).clicked() {
+                if ui
+                    .add(egui::Button::new("Light").selected(!app.design.dark))
+                    .clicked()
+                {
                     app.push_undo();
                     app.design.dark = false;
                     app.dirty = true;
                 }
-                if ui.add(egui::Button::new("Dark").selected(app.design.dark)).clicked() {
+                if ui
+                    .add(egui::Button::new("Dark").selected(app.design.dark))
+                    .clicked()
+                {
                     app.push_undo();
                     app.design.dark = true;
                     app.dirty = true;
@@ -194,7 +220,10 @@ fn menu_buttons(app: &mut DesignerApp, ui: &mut egui::Ui) {
                 app.queue(Command::ZoomFit);
             }
             if ui
-                .button(format!("Grid {}", if app.canvas.show_grid { "on" } else { "off" }))
+                .button(format!(
+                    "Grid {}",
+                    if app.canvas.show_grid { "on" } else { "off" }
+                ))
                 .clicked()
             {
                 app.canvas.show_grid = !app.canvas.show_grid;
@@ -232,8 +261,15 @@ fn toolbar(app: &mut DesignerApp, ui: &mut egui::Ui) {
         }
         ui.separator();
         let playing = app.playback.is_some();
-        if ui.add(egui::Button::new(if playing { "Pause" } else { "Play" }).selected(playing)).clicked() {
-            app.queue(if playing { Command::Stop } else { Command::PlayAll });
+        if ui
+            .add(egui::Button::new(if playing { "Pause" } else { "Play" }).selected(playing))
+            .clicked()
+        {
+            app.queue(if playing {
+                Command::Stop
+            } else {
+                Command::PlayAll
+            });
         }
         ui.separator();
         if ui.button("Fit").clicked() {
@@ -251,6 +287,7 @@ fn toolbar(app: &mut DesignerApp, ui: &mut egui::Ui) {
         ui.separator();
         if ui
             .add(egui::Button::new("XML").selected(app.show_xml))
+            .on_hover_text("Open the XML examiner popup (Ctrl+E)")
             .clicked()
         {
             app.show_xml = !app.show_xml;

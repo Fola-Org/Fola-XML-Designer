@@ -167,6 +167,36 @@ runtime host, like FolaMC's renderer).
 See [`assets/samples/landing.fxd`](../assets/samples/landing.fxd) for a
 complete document using components, instances, expressive shapes, and five
 animations - it is the file the app loads on first run.
+[`assets/samples/landing.xml`](../assets/samples/landing.xml) is the same
+design exported as a plain `.xml` file, for trying `File > Import XML`.
+
+## Files: .fxd and .xml
+
+`.fxd` is the **project** format that `Open` reads and `Save` writes.
+`.xml` is the interchange format that `Export as XML...` writes and
+`Import XML...` reads. The XML content is the same; only the extension and
+the entry point differ:
+
+| Command | Extension | Behavior |
+| :-- | :-- | :-- |
+| `Open` (`Ctrl+O`) | `.fxd` | Loads an `<FXD>` document and links the file for saving. |
+| `Import XML...` (`Ctrl+I`) | `.xml` | Loads the file **as a design onto the canvas** - never into the examiner. |
+| `Save` / `Save As...` | `.fxd` | Writes the project file. |
+| `Export as XML...` (`Ctrl+Shift+E`) | `.xml` | Writes a portable XML copy of the design. |
+| `Examine XML` (`Ctrl+E`) | - | Opens a separate popup window that shows/edits the XML of the design currently open. |
+
+`Import XML` is lenient on purpose. Any of the following loads as a design:
+
+- a full `<FXD>` document (same as a `.fxd`),
+- a bare `<Design>` root (with `<Elements>`, `<Components>`, `<Motion>`,
+  `<Animate>` children),
+- sections under any other root, e.g. `<UI><Elements>...</Elements></UI>`,
+- loose elements under any root, e.g. `<UI><Rect/><Text/></UI>`,
+- a single element document, e.g. `<Rect .../>`.
+
+Attributes on a foreign root named `name`, `width`, `height`, `background`,
+`radius`, `scheme` and `mode` configure the artboard. Unknown tags are kept
+out of the design and reported as warnings.
 
 ## Tooling notes
 

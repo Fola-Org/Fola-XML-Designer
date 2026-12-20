@@ -22,7 +22,15 @@ mod ui;
 mod xml;
 
 fn main() -> eframe::Result<()> {
+    // FXD_RENDERER=glow forces the classic GL renderer. Useful for
+    // screenshots/CI on Xvfb (GLX without EGL) and as a fallback on
+    // machines without a wgpu-capable driver.
+    let renderer = match std::env::var("FXD_RENDERER").ok().as_deref() {
+        Some("glow") | Some("gl") => eframe::Renderer::Glow,
+        _ => eframe::Renderer::default(),
+    };
     let options = eframe::NativeOptions {
+        renderer,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1480.0, 940.0])
             .with_min_inner_size([1080.0, 700.0]),

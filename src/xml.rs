@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 
-use crate::animation::{parse_span, AnimProp, Animation, Trigger};
+use crate::animation::{AnimProp, Animation, Trigger, parse_span};
 use crate::color::{ColorRef, Scheme};
 use crate::document::{ComponentDef, Design};
 use crate::element::{AlignH, AlignV, Element, ElementKind};
@@ -47,7 +47,10 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     fn new(message: impl Into<String>, line: usize) -> Diagnostic {
-        Diagnostic { message: message.into(), line }
+        Diagnostic {
+            message: message.into(),
+            line,
+        }
     }
 }
 
@@ -102,13 +105,158 @@ pub fn load_fxd(text: &str) -> ParseOutcome {
     let mut diag = Vec::new();
     let root = match parse_tree(text, &mut diag) {
         Some(tree) => tree,
-        None => return ParseOutcome { design: None, diagnostics: diag },
+        None => {
+            return ParseOutcome {
+                design: None,
+                diagnostics: diag,
+            };
+        }
     };
-    let mut design = match design_from_tree(&root, &mut diag) {
+    let design = match design_from_tree(&root, &mut diag) {
         Some(d) => d,
-        None => return ParseOutcome { design: None, diagnostics: diag },
+        None => {
+            return ParseOutcome {
+                design: None,
+                diagnostics: diag,
+            };
+        }
     };
-    // force id uniqueness (fresh ids assigned outside the iteration borrow)
+    finalize_design(design, diag)
+}
+
+/// Import any XML UI document (the `File > Import XML` command).
+///
+/// This is the lenient counterpart of [`load_fxd`]: the file being imported is
+/// a plain `.xml` UI file, so every reasonable layout is accepted -
+///
+///  - a full `<FXD>` document (identical to a `.fxd`),
+///  - a bare `<Design>` root (a design without the `<FXD>` wrapper),
+///  - any other root holding FXD sections (`<Elements>`, `<Components>`,
+///    `<Motion>`, `<Animate>`, ...),
+///  - a root with loose element children (`<UI><Rect/><Text/></UI>`),
+///  - a single element as the document (`<Button>...</Button>`).
+///
+/// Unknown tags become diagnostics (the design still loads), and design-level
+/// attributes on a foreign root (`width`, `height`, `name`, `mode`, ...) are
+/// lifted into the artboard.
+pub fn load_any(text: &str) -> ParseOutcome {
+    let mut diag = Vec::new();
+    let root = match parse_tree(text, &mut diag) {
+        Some(tree) => tree,
+        None => {
+            return ParseOutcome {
+                design: None,
+                diagnostics: diag,
+            };
+        }
+    };
+    if root.tag.eq_ignore_ascii_case("FXD") {
+        // identical to a .fxd document
+        let design = match design_from_tree(&root, &mut diag) {
+            Some(d) => d,
+            None => {
+                return ParseOutcome {
+                    design: None,
+                    diagnostics: diag,
+                };
+            }
+        };
+        return finalize_design(design, diag);
+    }
+
+    let mut shell = XmlNode {
+        tag: "FXD".into(),
+        ..XmlNode::default()
+    };
+    if root.tag.eq_ignore_ascii_case("DESIGN") {
+        // a bare <Design> root: its attributes configure the artboard and its
+        // children are treated like <FXD> sections
+        shell.children.push(root.clone());
+        shell.children.extend(root.children);
+    } else if crate::element::ElementKind::from_tag(&root.tag).is_some() {
+        // the whole document is a single element subtree
+        shell.children.push(XmlNode {
+            tag: "Elements".into(),
+            attrs: Vec::new(),
+            text: String::new(),
+            children: vec![root],
+        });
+    } else {
+        // foreign root (<UI>, <App>, <Window>, ...): categorize its children
+        // exactly like an <FXD> document's sections.
+        const SECTIONS: [&str; 8] = [
+            "design",
+            "motion",
+            "components",
+            "elements",
+            "animate",
+            "anim",
+            "animation",
+            "animations",
+        ];
+        let mut elements = XmlNode {
+            tag: "Elements".into(),
+            ..XmlNode::default()
+        };
+        for child in root.children {
+            if SECTIONS.contains(&child.tag.to_ascii_lowercase().as_str()) {
+                shell.children.push(child);
+            } else {
+                // loose children are imported as elements (validated later)
+                elements.children.push(child);
+            }
+        }
+        if !elements.children.is_empty() {
+            shell.children.push(elements);
+        }
+        if shell.children.is_empty() {
+            diag.push(Diagnostic::new(
+                format!(
+                    "nothing to import: root <{}> holds no FXD sections or elements",
+                    root.tag
+                ),
+                1,
+            ));
+        }
+        // lift design-level attributes from the foreign root into the artboard
+        let design_attrs: Vec<(String, String)> = root
+            .attrs
+            .iter()
+            .filter(|(k, _)| {
+                matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "name" | "width" | "height" | "background" | "radius" | "scheme" | "mode"
+                )
+            })
+            .cloned()
+            .collect();
+        if !design_attrs.is_empty() {
+            shell.children.insert(
+                0,
+                XmlNode {
+                    tag: "Design".into(),
+                    attrs: design_attrs,
+                    text: String::new(),
+                    children: Vec::new(),
+                },
+            );
+        }
+    }
+    let design = match design_from_tree(&shell, &mut diag) {
+        Some(d) => d,
+        None => {
+            return ParseOutcome {
+                design: None,
+                diagnostics: diag,
+            };
+        }
+    };
+    finalize_design(design, diag)
+}
+
+/// Force element id uniqueness (fresh ids are assigned outside the iteration
+/// borrow) and package the outcome.
+fn finalize_design(mut design: Design, diag: Vec<Diagnostic>) -> ParseOutcome {
     let mut seen: HashMap<String, ()> = HashMap::new();
     let mut reassign: Vec<usize> = Vec::new();
     for (i, e) in design.elements.iter().enumerate() {
@@ -120,7 +268,10 @@ pub fn load_fxd(text: &str) -> ParseOutcome {
     for i in reassign {
         design.elements[i].id = design.fresh_id("e");
     }
-    ParseOutcome { design: Some(design), diagnostics: diag }
+    ParseOutcome {
+        design: Some(design),
+        diagnostics: diag,
+    }
 }
 
 /// A raw generic XML node (the XML examiner's tree).
@@ -157,7 +308,11 @@ pub fn parse_tree(text: &str, diag: &mut Vec<Diagnostic>) -> Option<XmlNode> {
             Ok(Event::Text(t)) => {
                 let escaped = &*t;
                 let text_content = xml_unescape(escaped);
-                stack.last_mut().expect("stack").text.push_str(&text_content);
+                stack
+                    .last_mut()
+                    .expect("stack")
+                    .text
+                    .push_str(&text_content);
             }
             Ok(Event::CData(t)) => {
                 stack
@@ -169,7 +324,10 @@ pub fn parse_tree(text: &str, diag: &mut Vec<Diagnostic>) -> Option<XmlNode> {
             Ok(Event::End(_)) => {
                 let node = stack.pop().expect("unbalanced end");
                 if stack.is_empty() {
-                    diag.push(Diagnostic::new("unbalanced XML: extra end tag", line_of_offset(text, offset as usize)));
+                    diag.push(Diagnostic::new(
+                        "unbalanced XML: extra end tag",
+                        line_of_offset(text, offset as usize),
+                    ));
                     return None;
                 }
                 if stack.len() == 1 {
@@ -180,17 +338,26 @@ pub fn parse_tree(text: &str, diag: &mut Vec<Diagnostic>) -> Option<XmlNode> {
             }
             Ok(Event::Eof) => break,
             Err(e) => {
-                diag.push(Diagnostic::new(format!("XML error: {e}"), line_of_offset(text, offset as usize)));
+                diag.push(Diagnostic::new(
+                    format!("XML error: {e}"),
+                    line_of_offset(text, offset as usize),
+                ));
                 return None;
             }
         }
     }
     if root.is_none() && diag.is_empty() {
-        diag.push(Diagnostic::new("XML error: no root element found (empty document?)", 1));
+        diag.push(Diagnostic::new(
+            "XML error: no root element found (empty document?)",
+            1,
+        ));
         return None;
     }
     if stack.len() != 1 {
-        diag.push(Diagnostic::new("XML error: unclosed tags", text.lines().count()));
+        diag.push(Diagnostic::new(
+            "XML error: unclosed tags",
+            text.lines().count(),
+        ));
         return None;
     }
     root
@@ -396,7 +563,12 @@ fn design_from_tree(root: &XmlNode, diag: &mut Vec<Diagnostic>) -> Option<Design
     Some(design)
 }
 
-fn collect_element(node: &XmlNode, parent: Option<&str>, diag: &mut Vec<Diagnostic>, design: &mut Design) {
+fn collect_element(
+    node: &XmlNode,
+    parent: Option<&str>,
+    diag: &mut Vec<Diagnostic>,
+    design: &mut Design,
+) {
     if let Some(mut el) = element_from_node(node, parent, diag, design) {
         let id = design.add(el.clone(), parent);
         el.id = id.clone();
@@ -404,6 +576,12 @@ fn collect_element(node: &XmlNode, parent: Option<&str>, diag: &mut Vec<Diagnost
         for child in &node.children {
             collect_element(child, parent_id.as_deref(), diag, design);
         }
+    } else {
+        // not a known element kind - say so instead of skipping silently
+        diag.push(Diagnostic::new(
+            format!("unknown element <{}> - skipped", node.tag),
+            0,
+        ));
     }
 }
 
@@ -453,7 +631,11 @@ fn element_from_node(
         e.stroke_w = v;
     }
     if let Some(v) = tree_attr(node, "radius") {
-        e.radius = if v.trim().eq_ignore_ascii_case("full") { -1.0 } else { v.trim().parse().unwrap_or(0.0) };
+        e.radius = if v.trim().eq_ignore_ascii_case("full") {
+            -1.0
+        } else {
+            v.trim().parse().unwrap_or(0.0)
+        };
     }
     if let Some(v) = tree_int(node, "sides", diag) {
         e.sides = v.clamp(3, 32) as u8;
@@ -515,15 +697,21 @@ fn element_from_node(
     Some(e)
 }
 
-fn animation_from_node(node: &XmlNode, diag: &mut Vec<Diagnostic>, design: &mut Design) -> Option<Animation> {
+fn animation_from_node(
+    node: &XmlNode,
+    diag: &mut Vec<Diagnostic>,
+    design: &mut Design,
+) -> Option<Animation> {
     let target = tree_attr(node, "target").or_else(|| tree_attr(node, "for"))?;
     let mut a = Animation::new(target);
     a.id = tree_attr(node, "id").unwrap_or_default();
     a.name = tree_attr(node, "name").unwrap_or_else(|| "Animation".into());
-    a.token = tree_attr(node, "token")
-        .unwrap_or_else(|| "expressive_default_spatial".into());
+    a.token = tree_attr(node, "token").unwrap_or_else(|| "expressive_default_spatial".into());
     if design.motion_token(&a.token).is_none() {
-        diag.push(Diagnostic::new(format!("animation `{}`: unknown motion token `{}`", a.name, a.token), 0));
+        diag.push(Diagnostic::new(
+            format!("animation `{}`: unknown motion token `{}`", a.name, a.token),
+            0,
+        ));
     }
     a.duration_ms = tree_num(node, "duration", diag);
     a.delay_ms = tree_num(node, "delay", diag).unwrap_or(0.0);
@@ -542,14 +730,21 @@ fn animation_from_node(node: &XmlNode, diag: &mut Vec<Diagnostic>, design: &mut 
                 a.spans.push((prop, value, value));
             } else {
                 diag.push(Diagnostic::new(
-                    format!("animation `{}`: span `{}` should be `from:to` ({raw})", a.name, prop.xml_name()),
+                    format!(
+                        "animation `{}`: span `{}` should be `from:to` ({raw})",
+                        a.name,
+                        prop.xml_name()
+                    ),
                     0,
                 ));
             }
         }
     }
     if a.spans.is_empty() {
-        diag.push(Diagnostic::new(format!("animation `{}` has no properties to animate", a.name), 0));
+        diag.push(Diagnostic::new(
+            format!("animation `{}` has no properties to animate", a.name),
+            0,
+        ));
     }
     if a.id.is_empty() {
         a.id = design.fresh_id("a");
@@ -641,7 +836,7 @@ pub fn save_fxd(design: &Design) -> String {
         t.push_attribute(("token", a.token.as_str()));
         if a.duration_ms.is_some() {
             let dur = a.duration_ms.unwrap_or_default().to_string();
-        t.push_attribute(("duration", dur.as_str()));
+            t.push_attribute(("duration", dur.as_str()));
         }
         if a.delay_ms != 0.0 {
             t.push_attribute(("delay", a.delay_ms.to_string().as_str()));
@@ -756,7 +951,10 @@ fn write_element(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design, pool: &
         ElementKind::Group => {
             // groups nest their children inside the tag
             let _ = w.write_event(Event::Start(tag));
-            for child in pool.iter().filter(|c| c.parent.as_deref() == Some(el.id.as_str())) {
+            for child in pool
+                .iter()
+                .filter(|c| c.parent.as_deref() == Some(el.id.as_str()))
+            {
                 write_element(w, child, design, pool);
             }
             let _ = w.write_event(Event::End(BytesEnd::new("Group")));
@@ -897,7 +1095,8 @@ mod tests {
 
     #[test]
     fn text_content_element_loads() {
-        let xml = r#"<FXD><Elements><Text id="t1" role="BodyMedium">Hello world</Text></Elements></FXD>"#;
+        let xml =
+            r#"<FXD><Elements><Text id="t1" role="BodyMedium">Hello world</Text></Elements></FXD>"#;
         let d = load_fxd(xml).design.unwrap();
         assert_eq!(d.elem("t1").unwrap().text, "Hello world");
     }
@@ -931,5 +1130,77 @@ mod tests {
         let d = load_fxd(xml).design.unwrap();
         let ids: Vec<&str> = d.elements.iter().map(|e| e.id.as_str()).collect();
         assert_ne!(ids[0], ids[1]);
+    }
+
+    // ── load_any: the lenient XML importer ──────────────────────────────
+
+    #[test]
+    fn import_accepts_a_full_fxd_document() {
+        let out = load_any(SAMPLE);
+        assert!(out.design.is_some(), "{:?}", out.diagnostics);
+        assert_eq!(out.design.unwrap().name, "Round trip");
+    }
+
+    #[test]
+    fn import_accepts_a_bare_design_root() {
+        let xml = r#"<Design name="Bare" width="360" height="640" mode="dark">
+            <Elements>
+                <Rect id="bg" x="0" y="0" w="360" h="640" tonal="SURFACE"/>
+                <Text id="hi" x="24" y="48" w="300" text="Hello" on="ON_SURFACE"/>
+            </Elements>
+        </Design>"#;
+        let out = load_any(xml);
+        assert!(out.design.is_some(), "{:?}", out.diagnostics);
+        let d = out.design.unwrap();
+        assert_eq!(d.name, "Bare");
+        assert_eq!(d.artboard.width, 360.0);
+        assert_eq!(d.artboard.height, 640.0);
+        assert!(d.dark);
+        assert_eq!(d.elements.len(), 2);
+    }
+
+    #[test]
+    fn import_accepts_loose_elements_under_a_foreign_root() {
+        let xml = r#"<UI width="800" height="600">
+            <Rect id="card" x="40" y="40" w="320" h="200" tonal="PRIMARY_CONTAINER" radius="16"/>
+            <Text id="label" x="56" y="64" w="280" text="Imported" on="ON_PRIMARY_CONTAINER"/>
+        </UI>"#;
+        let out = load_any(xml);
+        assert!(out.design.is_some(), "{:?}", out.diagnostics);
+        let d = out.design.unwrap();
+        // design-level attributes lifted from the foreign root
+        assert_eq!(d.artboard.width, 800.0);
+        assert_eq!(d.artboard.height, 600.0);
+        assert_eq!(d.elements.len(), 2);
+        assert!(d.elements.iter().any(|e| e.id == "card"));
+    }
+
+    #[test]
+    fn import_accepts_a_single_element_document() {
+        let xml = r#"<Rect id="solo" x="0" y="0" w="150" h="40" tonal="PRIMARY" radius="16"/>"#;
+        let out = load_any(xml);
+        assert!(out.design.is_some(), "{:?}", out.diagnostics);
+        let d = out.design.unwrap();
+        assert_eq!(d.elements.len(), 1);
+        assert_eq!(d.elements[0].id, "solo");
+    }
+
+    #[test]
+    fn import_still_loads_when_some_tags_are_unknown() {
+        let xml = r#"<UI>
+            <NotAnElement/>
+            <Rect id="ok" x="0" y="0" w="10" h="10"/>
+        </UI>"#;
+        let out = load_any(xml);
+        assert!(out.design.is_some(), "{:?}", out.diagnostics);
+        assert_eq!(out.design.unwrap().elements.len(), 1);
+        assert!(!out.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn import_of_broken_xml_reports_and_fails() {
+        let out = load_any("<UI><Rect></UI>");
+        assert!(out.design.is_none());
+        assert!(!out.diagnostics.is_empty());
     }
 }

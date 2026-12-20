@@ -12,13 +12,13 @@ Built in Rust with [egui](https://github.com/emilk/egui), buildable for
 
 | Feature | Description |
 | :--- | :--- |
-| **Design in XML** | `.fxd` documents describe the whole UI as XML: elements, hierarchy, theming, components and animations. |
-| **Figma-style canvas** | Pan (Space/MMB/H), zoom (Ctrl+wheel), marquee select, 8-handle resize, z-ordering, groups, undo/redo (Ctrl+Z / Ctrl+Shift+Z). |
+| **Design in XML** | The UI is XML: `.fxd` is the project format (Open / Save), while designs export to plain **`.xml`** and import back - `File > Import XML` loads any `.xml` UI file straight onto the canvas. |
+| **Figma-style canvas** | Pan (Space/MMB/H), zoom with **Ctrl + scroll** (pinch works too), marquee select, 8-handle resize, z-ordering, groups, undo/redo (Ctrl+Z / Ctrl+Shift+Z). |
 | **Smart alignment** | While dragging, elements snap to artboard and element edges/centers - a full-length guide line appears, and matching centers are marked with a red **`+` cross**. X / Y / Z are always live in the inspector. |
 | **Material 3 Expressive** | Pre-installed component library (buttons, FABs, text fields, cards, chips, switch, checkbox, radio, slider, progress, app bars, nav bar/rail, dialogs, snackbars, tooltips, badges, dividers...) styled with the exact M3 **Baseline** and **Expressive** color schemes FolaMC renders with. Signature expressive shapes included: **squircle, cookie (9/12), soft burst, star, polygon**. |
 | **Animations in XML** | `<Animate target="..." token="expressive_default_spatial" opacity="0:1" offset_y="24:0"/>` - the same M3 Expressive motion tokens FolaMC's screens use, springs' overshoot and all. Timeline panel with live easing-curve preview and playback. |
 | **Components** | Make any group into a reusable component, drop instances anywhere, detach to edit. |
-| **XML examiner** | A live, editable XML view of the whole document with validation, line-numbered diagnostics, and one-click apply - it also opens and examines *any* XML file. |
+| **XML examiner** | A separate popup window with a live, editable XML view of the open design: validation with line-numbered diagnostics and one-click apply. |
 | **Cross-platform** | One Rust codebase; builds with the same `cargo` command on Windows, Linux and macOS (CI builds all three). |
 
 ## Getting started
@@ -35,6 +35,16 @@ The app opens with a bundled sample (`assets/samples/landing.fxd`) so the
 canvas is alive immediately. The sample uses the same motion tokens and
 Material 3 Expressive shapes as [FolaMC](https://github.com/Fola-Org/FolaMC),
 this project's sibling launcher.
+
+### Files: .fxd is the project, .xml is the interchange
+
+| Command | Extension | What it does |
+| :--- | :--- | :--- |
+| `File > Open` (`Ctrl+O`) | `.fxd` | Opens a saved Fola design project. |
+| `File > Import XML...` (`Ctrl+I`) | `.xml` | Loads a plain XML UI file **directly onto the canvas** - a full `<FXD>` document, a bare `<Design>`, or loose elements under any root (`<UI>`, `<App>`, ...). |
+| `File > Save` / `Save As...` (`Ctrl+S` / `Ctrl+Shift+S`) | `.fxd` | Saves the design in the project format. |
+| `File > Export as XML...` (`Ctrl+Shift+E`) | `.xml` | Writes the design as a portable XML file. |
+| `File > Examine XML` (`Ctrl+E`) | - | Opens the **popup** XML examiner for the current design (it is a viewer/editor, not a file loader). |
 
 ### Build per platform
 
@@ -103,7 +113,7 @@ Full reference: [docs/XML_SPEC.md](docs/XML_SPEC.md).
 | Keys | Action |
 | :--- | :--- |
 | `V`/`M`, `H`, `R`, `O`, `T`, `L` | Move, Hand, Rect, Ellipse, Text, Line tools |
-| Space / middle-drag | Pan - Ctrl+wheel zooms, wheel pans |
+| Space / middle-drag | Pan - **Ctrl + scroll** zooms toward the cursor, plain scroll pans |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` | Copy / Paste / Duplicate |
 | `Ctrl+G` / `Ctrl+Shift+G` | Group / Ungroup |
@@ -111,7 +121,9 @@ Full reference: [docs/XML_SPEC.md](docs/XML_SPEC.md).
 | Arrows (+Shift) | Nudge 1px (10px) |
 | `Enter` | Play all animations |
 | `F` | Zoom to fit - `Del`/`Esc` delete / deselect |
-| `Ctrl+S` / `Ctrl+Shift+S` / `Ctrl+O` / `Ctrl+N` | Save / Save As / Open / New |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save `.fxd` / Save As... |
+| `Ctrl+O` / `Ctrl+I` | Open `.fxd` / Import `.xml` |
+| `Ctrl+Shift+E` / `Ctrl+E` | Export as XML / Examine XML popup |
 
 ## Repository layout
 
@@ -119,7 +131,7 @@ Full reference: [docs/XML_SPEC.md](docs/XML_SPEC.md).
 src/
 ├── main.rs / app.rs          # entry + application shell (commands, undo, playback)
 ├── document.rs / element.rs  # the design model: hierarchy, z, hit-testing
-├── xml.rs                    # .fxd load / save / examine (quick-xml)
+├── xml.rs                    # .fxd + .xml load / save / import / export (quick-xml)
 ├── library.rs                # pre-installed M3 Expressive components
 ├── motion.rs                 # M3E motion tokens + cubic-bezier sampler
 ├── color.rs / m3data.rs      # M3 Baseline + Expressive schemes (generated)
@@ -129,7 +141,7 @@ src/
 ├── guides.rs                 # smart alignment (snap + cross + lines)
 ├── animation.rs              # animation model, spans, playback
 └── ui/                       # menubar, layers, library, inspector, timeline, XML examiner
-assets/samples/landing.fxd    # bundled sample design
+assets/samples/landing.fxd    # bundled sample design (landing.xml = exported .xml copy)
 assets/fonts/                 # Liberation Sans Bold (SIL OFL) for bold text
 scripts/extract-m3-colors.py  # regenerates m3data.rs from gpui-kit-material
 docs/XML_SPEC.md              # the .fxd format reference

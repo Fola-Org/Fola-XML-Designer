@@ -10,7 +10,7 @@ use crate::app::DesignerApp;
 use crate::color::with_alpha;
 use crate::document::Design;
 use crate::element::{AlignH, AlignV, Element, ElementKind};
-use crate::guides::{compute_snap, Guide, SnapResult, CROSS_HALF_LEN};
+use crate::guides::{CROSS_HALF_LEN, Guide, SnapResult, compute_snap};
 use crate::library;
 use crate::shapes::{
     burst_outline, cookie_outline, ear_clip, is_convex, polygon_outline, rotate_point,
@@ -66,8 +66,14 @@ pub enum Handle {
 
 impl Handle {
     pub const ALL: [Handle; 8] = [
-        Handle::NW, Handle::N, Handle::NE, Handle::E,
-        Handle::SE, Handle::S, Handle::SW, Handle::W,
+        Handle::NW,
+        Handle::N,
+        Handle::NE,
+        Handle::E,
+        Handle::SE,
+        Handle::S,
+        Handle::SW,
+        Handle::W,
     ];
 
     fn anchor(self, r: Rect) -> Pos2 {
@@ -100,7 +106,9 @@ impl Handle {
 
 /// What an in-progress pointer drag is doing.
 pub enum DragKind {
-    Pan { last: Pos2 },
+    Pan {
+        last: Pos2,
+    },
     Move {
         origins: Vec<(String, Pos2)>,
         bbox: Rect,
@@ -113,8 +121,13 @@ pub enum DragKind {
         parent_pos: Pos2,
         start_screen: Pos2,
     },
-    Draw { kind: ElementKind, start: Pos2 },
-    Marquee { start: Pos2 },
+    Draw {
+        kind: ElementKind,
+        start: Pos2,
+    },
+    Marquee {
+        start: Pos2,
+    },
 }
 
 /// Pending component drop from the library.
@@ -183,7 +196,11 @@ pub fn show(app: &mut DesignerApp, ui: &mut egui::Ui) {
             placement: app.placement.clone(),
             last_snap: app.canvas.last_snap.clone(),
             show_grid: app.canvas.show_grid,
-            playing_ms: app.playback.as_ref().map(|p| p.elapsed_ms()).unwrap_or_default(),
+            playing_ms: app
+                .playback
+                .as_ref()
+                .map(|p| p.elapsed_ms())
+                .unwrap_or_default(),
             playing: app.playback.is_some(),
         };
 
@@ -216,26 +233,54 @@ pub fn zoom_at(app: &mut DesignerApp, canvas_origin: Pos2, anchor_screen: Pos2, 
 // ── input ────────────────────────────────────────────────────────────────
 
 fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
-    // wheel: ctrl = zoom around cursor, otherwise pan
-    let scroll = ctx.input(|i| i.smooth_scroll_delta);
-    let ctrl = ctx.input(|i| i.modifiers.ctrl);
-    if scroll != Vec2::ZERO {
-        let shift = ctx.input(|i| i.modifiers.shift);
-        if ctrl {
-            let anchor = resp
-                .interact_pointer_pos()
-                .or_else(|| ctx.pointer_interact_pos())
-                .unwrap_or_else(|| resp.rect.center());
-            let factor = if scroll.y > 0.0 { 1.1 } else { 1.0 / 1.1 };
-            zoom_at(app, resp.rect.min, anchor, factor);
-        } else {
-            let pan = if shift {
-                Vec2::new(-scroll.y, 0.0)
-            } else {
-                Vec2::new(-scroll.x, -scroll.y)
-            };
-            app.canvas.pan += pan;
+    // Wheel, like other design tools:
+    //   Ctrl (or Cmd) + scroll -> zoom in/out toward the cursor
+    //   scroll                  -> pan the canvas (Shift = horizontal)
+    //   pinch gesture           -> zoom (trackpads)
+    //
+    // egui diverts ctrl+scroll out of `smooth_scroll_delta` (where it scales
+    // by egui's own scroll_zoom_speed), so zoom reads the raw wheel events
+    // and scales them per unit: one Line notch ~= 15% zoom, high-resolution
+    // Point deltas are normalized. Pinch gestures arrive as `Event::Zoom`.
+    let hovered = resp.hovered();
+    let smooth_scroll = ctx.input(|i| i.smooth_scroll_delta);
+    let mut zoom = 1.0f32;
+    ctx.input(|i| {
+        for event in &i.events {
+            match event {
+                egui::Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if modifiers.ctrl || modifiers.mac_cmd => {
+                    let notches = match unit {
+                        egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                        egui::MouseWheelUnit::Point => delta.y / 40.0,
+                    };
+                    zoom *= 1.15f32.powf(notches);
+                }
+                egui::Event::Zoom(factor) => {
+                    zoom *= *factor;
+                }
+                _ => {}
+            }
         }
+    });
+    if zoom != 1.0 && hovered {
+        let anchor = resp
+            .interact_pointer_pos()
+            .or_else(|| ctx.pointer_interact_pos())
+            .unwrap_or_else(|| resp.rect.center());
+        zoom_at(app, resp.rect.min, anchor, zoom);
+    } else if smooth_scroll != Vec2::ZERO && hovered {
+        let shift = ctx.input(|i| i.modifiers.shift);
+        let pan = if shift {
+            Vec2::new(-smooth_scroll.y, 0.0)
+        } else {
+            Vec2::new(-smooth_scroll.x, -smooth_scroll.y)
+        };
+        app.canvas.pan += pan;
     }
 
     let space = ctx.input(|i| i.keys_down.contains(&egui::Key::Space));
@@ -258,7 +303,11 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
                 app.canvas.drag = Some(DragKind::Pan { last });
             }
         }
-        Some(DragKind::Move { origins, bbox, start_screen }) => {
+        Some(DragKind::Move {
+            origins,
+            bbox,
+            start_screen,
+        }) => {
             if let Some(cur) = resp.interact_pointer_pos() {
                 let raw = to_world(cur) - to_world(start_screen);
                 let mut snap = SnapResult::default();
@@ -302,10 +351,20 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
             if !resp.dragged_by(egui::PointerButton::Primary) {
                 app.canvas.last_snap = None;
             } else {
-                app.canvas.drag = Some(DragKind::Move { origins, bbox, start_screen });
+                app.canvas.drag = Some(DragKind::Move {
+                    origins,
+                    bbox,
+                    start_screen,
+                });
             }
         }
-        Some(DragKind::Resize { id, handle, start, parent_pos, start_screen }) => {
+        Some(DragKind::Resize {
+            id,
+            handle,
+            start,
+            parent_pos,
+            start_screen,
+        }) => {
             if let Some(cur) = resp.interact_pointer_pos() {
                 let drag = to_world(cur) - to_world(start_screen);
                 let (ml, mt, rw, rh) = handle.affects();
@@ -335,7 +394,13 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
                 app.dirty = true;
             }
             if resp.dragged_by(egui::PointerButton::Primary) {
-                app.canvas.drag = Some(DragKind::Resize { id, handle, start, parent_pos, start_screen });
+                app.canvas.drag = Some(DragKind::Resize {
+                    id,
+                    handle,
+                    start,
+                    parent_pos,
+                    start_screen,
+                });
             }
         }
         Some(DragKind::Draw { kind, start }) => {
@@ -374,7 +439,8 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
         None => {
             if resp.drag_started_by(egui::PointerButton::Middle)
                 || (resp.drag_started_by(egui::PointerButton::Primary) && space)
-                || (app.canvas.tool == Tool::Hand && resp.drag_started_by(egui::PointerButton::Primary))
+                || (app.canvas.tool == Tool::Hand
+                    && resp.drag_started_by(egui::PointerButton::Primary))
             {
                 let last = resp.interact_pointer_pos().unwrap_or_default();
                 app.canvas.drag = Some(DragKind::Pan { last });
@@ -414,7 +480,9 @@ fn on_canvas_pointer(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context
 
     // placement mode: drop the armed component and exit
     if app.placement.is_some() {
-        if resp.drag_started_by(egui::PointerButton::Primary) || resp.clicked_by(egui::PointerButton::Primary) {
+        if resp.drag_started_by(egui::PointerButton::Primary)
+            || resp.clicked_by(egui::PointerButton::Primary)
+        {
             app.drop_placement(world);
         } else if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             app.placement = None;
@@ -471,8 +539,13 @@ fn on_canvas_pointer(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context
                                 .unwrap_or_default();
                             let start_screen = resp.interact_pointer_pos().unwrap_or_default();
                             app.push_undo();
-                            app.canvas.drag =
-                                Some(DragKind::Resize { id, handle: h, start, parent_pos, start_screen });
+                            app.canvas.drag = Some(DragKind::Resize {
+                                id,
+                                handle: h,
+                                start,
+                                parent_pos,
+                                start_screen,
+                            });
                         }
                         return;
                     }
@@ -504,17 +577,24 @@ fn on_canvas_pointer(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context
                             .selection
                             .iter()
                             .filter_map(|id| {
-                                app.design.elem(id).map(|e| (e.id.clone(), Pos2::new(e.x, e.y)))
+                                app.design
+                                    .elem(id)
+                                    .map(|e| (e.id.clone(), Pos2::new(e.x, e.y)))
                             })
                             .collect();
                         let bbox = app
                             .design
                             .selection_bbox(&app.selection)
                             .unwrap_or(egui::Rect::ZERO);
-                        if resp.drag_started_by(egui::PointerButton::Primary) && !origins.is_empty() {
+                        if resp.drag_started_by(egui::PointerButton::Primary) && !origins.is_empty()
+                        {
                             let start_screen = resp.interact_pointer_pos().unwrap_or_default();
                             app.push_undo();
-                            app.canvas.drag = Some(DragKind::Move { origins, bbox, start_screen });
+                            app.canvas.drag = Some(DragKind::Move {
+                                origins,
+                                bbox,
+                                start_screen,
+                            });
                         }
                     }
                     None => {
@@ -537,7 +617,12 @@ pub fn element_handles(rect: Rect, zoom: f32) -> Vec<(Handle, Rect)> {
     Handle::ALL
         .iter()
         .copied()
-        .map(|h| (h, Rect::from_center_size(h.anchor(rect), Vec2::splat(pad * 2.0))))
+        .map(|h| {
+            (
+                h,
+                Rect::from_center_size(h.anchor(rect), Vec2::splat(pad * 2.0)),
+            )
+        })
         .collect()
 }
 
@@ -580,7 +665,12 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
     }
 
     // elements (z ascending)
-    let roots: Vec<String> = p.design.children_of(None).iter().map(|e| e.id.clone()).collect();
+    let roots: Vec<String> = p
+        .design
+        .children_of(None)
+        .iter()
+        .map(|e| e.id.clone())
+        .collect();
     for id in roots {
         if let Some(e) = p.design.elem(&id) {
             paint_element(p, e, Pos2::ZERO, 1.0);
@@ -593,14 +683,12 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
         let draft_stroke = egui::Stroke::new(1.0, SEL);
         match kind {
             ElementKind::Ellipse => {
-                p.painter.circle_stroke(
-                    r.center(),
-                    r.width().min(r.height()) * 0.5,
-                    draft_stroke,
-                );
+                p.painter
+                    .circle_stroke(r.center(), r.width().min(r.height()) * 0.5, draft_stroke);
             }
             _ => {
-                p.painter.rect_stroke(r, 0.0, draft_stroke, egui::StrokeKind::Middle);
+                p.painter
+                    .rect_stroke(r, 0.0, draft_stroke, egui::StrokeKind::Middle);
             }
         }
     }
@@ -609,7 +697,12 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
     if let Some(mar) = view.marquee {
         let r = p.to_screen_rect(mar);
         p.painter.rect_filled(r, 0.0, with_alpha(SEL, 0.08));
-        p.painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0, SEL), egui::StrokeKind::Middle);
+        p.painter.rect_stroke(
+            r,
+            0.0,
+            egui::Stroke::new(1.0, SEL),
+            egui::StrokeKind::Middle,
+        );
     }
 
     // selection overlays
@@ -626,7 +719,8 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
                     );
                 }
                 _ => {
-                    p.painter.rect_stroke(r, 1.0, stroke, egui::StrokeKind::Middle);
+                    p.painter
+                        .rect_stroke(r, 1.0, stroke, egui::StrokeKind::Middle);
                 }
             }
         }
@@ -659,21 +753,27 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
 
     // smart guides (full-length lines + center cross)
     if let Some((guides, crosses)) = &view.last_snap {
-        let visible = Rect::from_min_max(p.to_screen(Pos2::ZERO), p.to_screen(artboard.max))
-            .expand(400.0);
+        let visible =
+            Rect::from_min_max(p.to_screen(Pos2::ZERO), p.to_screen(artboard.max)).expand(400.0);
         for g in guides {
             match *g {
                 Guide::VLine(x) => {
                     let sx = p.to_screen(Pos2::new(x, 0.0)).x;
                     p.painter.line_segment(
-                        [Pos2::new(sx, visible.top()), Pos2::new(sx, visible.bottom())],
+                        [
+                            Pos2::new(sx, visible.top()),
+                            Pos2::new(sx, visible.bottom()),
+                        ],
                         egui::Stroke::new(1.0, GUIDE),
                     );
                 }
                 Guide::HLine(y) => {
                     let sy = p.to_screen(Pos2::new(0.0, y)).y;
                     p.painter.line_segment(
-                        [Pos2::new(visible.left(), sy), Pos2::new(visible.right(), sy)],
+                        [
+                            Pos2::new(visible.left(), sy),
+                            Pos2::new(visible.right(), sy),
+                        ],
                         egui::Stroke::new(1.0, GUIDE),
                     );
                 }
@@ -682,11 +782,17 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
         for c in crosses {
             let sc = p.to_screen(*c);
             p.painter.line_segment(
-                [sc - Vec2::new(CROSS_HALF_LEN, 0.0), sc + Vec2::new(CROSS_HALF_LEN, 0.0)],
+                [
+                    sc - Vec2::new(CROSS_HALF_LEN, 0.0),
+                    sc + Vec2::new(CROSS_HALF_LEN, 0.0),
+                ],
                 egui::Stroke::new(1.6, GUIDE),
             );
             p.painter.line_segment(
-                [sc - Vec2::new(0.0, CROSS_HALF_LEN), sc + Vec2::new(0.0, CROSS_HALF_LEN)],
+                [
+                    sc - Vec2::new(0.0, CROSS_HALF_LEN),
+                    sc + Vec2::new(0.0, CROSS_HALF_LEN),
+                ],
                 egui::Stroke::new(1.6, GUIDE),
             );
         }
@@ -720,7 +826,12 @@ fn paint_canvas(p: &mut PaintCtx, resp: &Response, view: &CanvasView, _snap: boo
             let at = Pos2::new(world.x - w * 0.5, world.y - h * 0.5);
             let r = p.to_screen_rect(Rect::from_min_size(at, Vec2::new(w, h)));
             p.painter.rect_filled(r, 8.0, with_alpha(SEL, 0.10));
-            p.painter.rect_stroke(r, 8.0, egui::Stroke::new(1.0, SEL), egui::StrokeKind::Middle);
+            p.painter.rect_stroke(
+                r,
+                8.0,
+                egui::Stroke::new(1.0, SEL),
+                egui::StrokeKind::Middle,
+            );
             if let Some(t) = template {
                 paint_template(p, &t, at, 0.55);
             }
@@ -747,7 +858,10 @@ fn paint_grid(p: &PaintCtx, screen_ab: Rect) {
         let mut x = screen_ab.left() - (screen_ab.left() % step + step) % step;
         while x <= screen_ab.right() {
             p.painter.line_segment(
-                [Pos2::new(x, screen_ab.top()), Pos2::new(x, screen_ab.bottom())],
+                [
+                    Pos2::new(x, screen_ab.top()),
+                    Pos2::new(x, screen_ab.bottom()),
+                ],
                 egui::Stroke::new(0.5, color),
             );
             x += step;
@@ -755,7 +869,10 @@ fn paint_grid(p: &PaintCtx, screen_ab: Rect) {
         let mut y = screen_ab.top() - (screen_ab.top() % step + step) % step;
         while y <= screen_ab.bottom() {
             p.painter.line_segment(
-                [Pos2::new(screen_ab.left(), y), Pos2::new(screen_ab.right(), y)],
+                [
+                    Pos2::new(screen_ab.left(), y),
+                    Pos2::new(screen_ab.right(), y),
+                ],
                 egui::Stroke::new(0.5, color),
             );
             y += step;
@@ -766,7 +883,10 @@ fn paint_grid(p: &PaintCtx, screen_ab: Rect) {
     let mut x = screen_ab.left() - (screen_ab.left() % step + step) % step;
     while x <= screen_ab.right() {
         p.painter.line_segment(
-            [Pos2::new(x, screen_ab.top()), Pos2::new(x, screen_ab.bottom())],
+            [
+                Pos2::new(x, screen_ab.top()),
+                Pos2::new(x, screen_ab.bottom()),
+            ],
             egui::Stroke::new(1.0, color),
         );
         x += step;
@@ -774,7 +894,10 @@ fn paint_grid(p: &PaintCtx, screen_ab: Rect) {
     let mut y = screen_ab.top() - (screen_ab.top() % step + step) % step;
     while y <= screen_ab.bottom() {
         p.painter.line_segment(
-            [Pos2::new(screen_ab.left(), y), Pos2::new(screen_ab.right(), y)],
+            [
+                Pos2::new(screen_ab.left(), y),
+                Pos2::new(screen_ab.right(), y),
+            ],
             egui::Stroke::new(1.0, color),
         );
         y += step;
@@ -838,7 +961,11 @@ pub fn paint_element(p: &mut PaintCtx, e: &Element, offset: Pos2, alpha_chain: f
             }
         }
         ElementKind::Instance => {
-            let comp = e.component.as_ref().and_then(|c| p.design.component(c)).cloned();
+            let comp = e
+                .component
+                .as_ref()
+                .and_then(|c| p.design.component(c))
+                .cloned();
             if let Some(comp) = comp {
                 let base = offset + Vec2::new(x, y);
                 for child in &comp.elements {
@@ -846,7 +973,10 @@ pub fn paint_element(p: &mut PaintCtx, e: &Element, offset: Pos2, alpha_chain: f
                 }
             } else {
                 // missing component: dashed placeholder
-                let r = p.to_screen_rect(Rect::from_min_size(offset + Vec2::new(x, y), Vec2::new(w, h)));
+                let r = p.to_screen_rect(Rect::from_min_size(
+                    offset + Vec2::new(x, y),
+                    Vec2::new(w, h),
+                ));
                 p.painter.rect_stroke(
                     r,
                     4.0 * p.zoom,
@@ -875,12 +1005,21 @@ pub fn paint_element(p: &mut PaintCtx, e: &Element, offset: Pos2, alpha_chain: f
                 .map(|c| with_alpha(c, alpha));
             if let Some(color) = stroke_color {
                 let width = if e.stroke_w > 0.0 { e.stroke_w } else { 2.0 } * p.zoom;
-                p.painter.line_segment([p.to_screen(a), p.to_screen(b)], egui::Stroke::new(width, color));
+                p.painter.line_segment(
+                    [p.to_screen(a), p.to_screen(b)],
+                    egui::Stroke::new(width, color),
+                );
             }
         }
-        ElementKind::Image => {
-            paint_image(p, e, offset, Pos2::new(x, y), Vec2::new(w, h), radius, alpha)
-        }
+        ElementKind::Image => paint_image(
+            p,
+            e,
+            offset,
+            Pos2::new(x, y),
+            Vec2::new(w, h),
+            radius,
+            alpha,
+        ),
         ElementKind::Ellipse => {
             let world = Rect::from_min_size(offset + Vec2::new(x, y), Vec2::new(w, h));
             let fill = p.design.resolve(&e.fill).map(|c| with_alpha(c, alpha));
@@ -932,7 +1071,10 @@ pub fn paint_element(p: &mut PaintCtx, e: &Element, offset: Pos2, alpha_chain: f
                 }
             }
         }
-        ElementKind::Squircle | ElementKind::Cookie | ElementKind::Burst | ElementKind::Star
+        ElementKind::Squircle
+        | ElementKind::Cookie
+        | ElementKind::Burst
+        | ElementKind::Star
         | ElementKind::Polygon => {
             let world = Rect::from_min_size(offset + Vec2::new(x, y), Vec2::new(w, h));
             let fill = p.design.resolve(&e.fill).map(|c| with_alpha(c, alpha));
@@ -967,7 +1109,9 @@ fn paint_outline(
     stroke_w: f32,
 ) {
     let rotated: Vec<Pos2> = if rotation.abs() > 1e-3 {
-        pts.iter().map(|q| rotate_point(*q, center, rotation)).collect()
+        pts.iter()
+            .map(|q| rotate_point(*q, center, rotation))
+            .collect()
     } else {
         pts.to_vec()
     };
@@ -977,11 +1121,13 @@ fn paint_outline(
             if is_convex(&screen) {
                 let mut ring = screen.clone();
                 ring.push(screen[0]);
-                p.painter.add(egui::Shape::convex_polygon(ring, f, egui::Stroke::NONE));
+                p.painter
+                    .add(egui::Shape::convex_polygon(ring, f, egui::Stroke::NONE));
             } else {
                 for tri in ear_clip(&screen) {
                     let tri_pts: Vec<Pos2> = tri.iter().map(|i| screen[*i]).collect();
-                    p.painter.add(egui::Shape::convex_polygon(tri_pts, f, egui::Stroke::NONE));
+                    p.painter
+                        .add(egui::Shape::convex_polygon(tri_pts, f, egui::Stroke::NONE));
                 }
             }
         }
@@ -990,8 +1136,10 @@ fn paint_outline(
         if screen.len() >= 2 {
             let mut ring = screen.clone();
             ring.push(screen[0]);
-            p.painter
-                .add(egui::Shape::line(ring, egui::Stroke::new(stroke_w * p.zoom, sc)));
+            p.painter.add(egui::Shape::line(
+                ring,
+                egui::Stroke::new(stroke_w * p.zoom, sc),
+            ));
         }
     }
 }
@@ -1026,7 +1174,15 @@ fn paint_text(p: &mut PaintCtx, e: &Element, offset: Pos2, pos: Pos2, size: Vec2
     p.painter.galley(text_pos, galley, color);
 }
 
-fn paint_image(p: &mut PaintCtx, e: &Element, offset: Pos2, pos: Pos2, size: Vec2, radius: f32, alpha: f32) {
+fn paint_image(
+    p: &mut PaintCtx,
+    e: &Element,
+    offset: Pos2,
+    pos: Pos2,
+    size: Vec2,
+    radius: f32,
+    alpha: f32,
+) {
     let world = Rect::from_min_size(offset + pos.to_vec2(), size);
     let screen = p.to_screen_rect(world);
     let src = e.src.clone().unwrap_or_default();
@@ -1044,10 +1200,26 @@ fn paint_image(p: &mut PaintCtx, e: &Element, offset: Pos2, pos: Pos2, size: Vec
             let mut mesh = egui::Mesh::default();
             let c = Color32::WHITE;
             mesh.vertices = vec![
-                egui::epaint::Vertex { pos: screen.left_top(), uv: egui::Pos2::new(0.0, 0.0), color: c },
-                egui::epaint::Vertex { pos: screen.right_bottom(), uv: egui::Pos2::new(1.0, 1.0), color: c },
-                egui::epaint::Vertex { pos: screen.right_top(), uv: egui::Pos2::new(1.0, 0.0), color: c },
-                egui::epaint::Vertex { pos: screen.left_bottom(), uv: egui::Pos2::new(0.0, 1.0), color: c },
+                egui::epaint::Vertex {
+                    pos: screen.left_top(),
+                    uv: egui::Pos2::new(0.0, 0.0),
+                    color: c,
+                },
+                egui::epaint::Vertex {
+                    pos: screen.right_bottom(),
+                    uv: egui::Pos2::new(1.0, 1.0),
+                    color: c,
+                },
+                egui::epaint::Vertex {
+                    pos: screen.right_top(),
+                    uv: egui::Pos2::new(1.0, 0.0),
+                    color: c,
+                },
+                egui::epaint::Vertex {
+                    pos: screen.left_bottom(),
+                    uv: egui::Pos2::new(0.0, 1.0),
+                    color: c,
+                },
             ];
             mesh.indices = vec![0, 1, 2, 1, 3, 2];
             mesh.texture_id = tex.id();
@@ -1055,7 +1227,12 @@ fn paint_image(p: &mut PaintCtx, e: &Element, offset: Pos2, pos: Pos2, size: Vec
         }
         None => {
             let line = with_alpha(Color32::from_rgb(0x9e, 0x9e, 0x9e), alpha);
-            p.painter.rect_stroke(screen, r_screen, egui::Stroke::new(1.0, line), egui::StrokeKind::Middle);
+            p.painter.rect_stroke(
+                screen,
+                r_screen,
+                egui::Stroke::new(1.0, line),
+                egui::StrokeKind::Middle,
+            );
             p.painter.text(
                 screen.center(),
                 egui::Align2::CENTER_CENTER,

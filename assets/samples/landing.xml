@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FXD version="1.0">
+  <Design name="FolaMC Landing" width="1280" height="720" background="SURFACE" scheme="expressive" mode="light"/>
+  <Motion>
+    <Token name="expressive_fast_spatial" duration="350" bezier="0.42,1.67,0.21,0.90" spring="350,0.80"/>
+    <Token name="expressive_default_spatial" duration="500" bezier="0.38,1.21,0.22,1.00" spring="500,0.80"/>
+    <Token name="expressive_slow_spatial" duration="650" bezier="0.39,1.29,0.35,0.98" spring="650,0.80"/>
+    <Token name="expressive_fast_effects" duration="150" bezier="0.31,0.94,0.34,1.00" spring="150,1.00"/>
+  </Motion>
+  <Components>
+    <Component id="c_btn_filled" name="Filled Button" width="150" height="40">
+      <Rect id="cf1" name="Background" x="0" y="0" z="1" w="150" h="40" tonal="PRIMARY" radius="full"/>
+      <Text id="cf2" name="Label" x="8" y="10" z="2" w="134" h="20" text="Get started" on="ON_PRIMARY" role="LabelLarge" align="center"/>
+    </Component>
+    <Component id="c_btn_outlined" name="Outlined Button" width="150" height="40">
+      <Rect id="co1" name="Background" x="0" y="0" z="1" w="150" h="40" tonal="SURFACE" radius="full" stroke="OUTLINE" strokeWidth="1"/>
+      <Text id="co2" name="Label" x="8" y="10" z="2" w="134" h="20" text="Learn more" on="PRIMARY" role="LabelLarge" align="center"/>
+    </Component>
+    <Component id="c_input" name="Email Field" width="320" height="56">
+      <Rect id="ci1" name="Border" x="0" y="0" z="1" w="320" h="56" tonal="SURFACE" radius="4" stroke="OUTLINE" strokeWidth="1"/>
+      <Rect id="ci2" name="Notch" x="14" y="-8" w="52" h="16" tonal="SURFACE" radius="2"/>
+      <Text id="ci3" name="Field label" x="14" y="-7" z="2" w="52" h="14" text="Email" on="PRIMARY" role="LabelMedium" align="center"/>
+      <Text id="ci4" name="Placeholder" x="18" y="18" z="2" w="284" h="20" text="you@folamc.gg" on="ON_SURFACE_VARIANT" role="BodyMedium" align="left"/>
+    </Component>
+  </Components>
+  <Elements>
+    <Rect id="e_bg" name="Background" x="0" y="0" z="1" w="1280" h="720" tonal="SURFACE"/>
+    <Cookie id="e_cookie" name="Cookie 9" x="880" y="-90" z="2" w="320" h="320" tonal="PRIMARY_CONTAINER" sides="9" opacity="0.65"/>
+    <Burst id="e_burst" name="Soft Burst 12" x="-70" y="480" z="2" w="280" h="280" tonal="TERTIARY_CONTAINER" sides="12" opacity="0.5"/>
+    <Text id="e_title" name="Headline" x="96" y="120" z="3" w="640" h="70" text="FolaMC" on="ON_SURFACE" role="DisplayLarge" weight="semibold"/>
+    <Text id="e_sub" name="Subtitle" x="98" y="212" z="3" w="640" h="26" text="A Material 3 Expressive design, described in XML." on="ON_SURFACE_VARIANT" role="BodyLarge"/>
+    <Instance id="e_btn1" name="Filled Button" x="96" y="290" z="3" w="150" h="40" component="c_btn_filled"/>
+    <Instance id="e_btn2" name="Outlined Button" x="262" y="290" z="3" w="150" h="40" component="c_btn_outlined"/>
+    <Instance id="e_input" name="Email Field" x="96" y="366" z="3" w="320" h="56" component="c_input"/>
+    <Squircle id="e_card" name="Card" x="760" y="420" z="3" w="380" h="220" tonal="SURFACE_CONTAINER" exponent="4"/>
+    <Text id="e_cardtitle" name="Card title" x="792" y="460" z="4" w="320" h="30" text="Expressive by default" on="ON_SURFACE" role="TitleLarge"/>
+    <Text id="e_cardbody" name="Card body" x="792" y="500" z="4" w="320" h="64" text="Springs, cookies and bursts - every motion token in this file is the same one FolaMC ships." on="ON_SURFACE_VARIANT" role="BodyMedium"/>
+    <Star id="e_star" name="Star 5" x="1180" y="600" z="3" w="56" h="56" tonal="TERTIARY" sides="5"/>
+  </Elements>
+  <Animate id="a_title" name="Title rise" target="e_title" token="expressive_default_spatial" opacity="0:1" offset_y="24:0"/>
+  <Animate id="a_sub" name="Subtitle rise" target="e_sub" token="expressive_fast_spatial" delay="140" opacity="0:1" offset_y="16:0"/>
+  <Animate id="a_card" name="Card content rise" target="e_cardtitle" token="expressive_default_spatial" delay="220" opacity="0:1" offset_y="20:0"/>
+  <Animate id="a_spin" name="Cookie drift" target="e_cookie" token="expressive_slow_spatial" duration="9000" trigger="loop" rotation="0:360"/>
+  <Animate id="a_star" name="Star pop" target="e_star" token="expressive_fast_spatial" delay="400" scale="0:1" opacity="0:1"/>
+</FXD>

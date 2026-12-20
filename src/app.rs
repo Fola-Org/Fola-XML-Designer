@@ -29,10 +29,12 @@ pub struct DesignerApp {
     pub placement: Option<Placement>,
     pub status: String,
     pub theme: Theme,
-    /// XML examiner window
+    /// XML examiner popup window
     pub show_xml: bool,
     pub xml_text: String,
     pub xml_report: String,
+    /// Error popup message (file open/import/export problems)
+    pub error_message: Option<String>,
     /// About window
     pub show_about: bool,
     /// Selected animation (timeline)
@@ -41,14 +43,20 @@ pub struct DesignerApp {
     pub inspector_xml_tab: bool,
     /// Next-frame command queue (requests that can't run mid-borrow)
     pub commands: Vec<Command>,
+    /// Set from `FXD_PLAY=1`: start playback on the first frame (CI screenshots).
+    autoplay_once: bool,
+    /// Set from `FXD_XML=1`: open the XML examiner popup on the first frame.
+    open_xml_once: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Command {
     New,
     Open,
+    Import,
     Save,
     SaveAs,
+    Export,
     Undo,
     Redo,
     Delete,
@@ -139,10 +147,13 @@ impl DesignerApp {
             show_xml: false,
             xml_text: String::new(),
             xml_report: String::new(),
+            error_message: None,
             show_about: false,
             selected_animation: None,
             inspector_xml_tab: false,
             commands: Vec::new(),
+            autoplay_once: std::env::var("FXD_PLAY").ok().as_deref() == Some("1"),
+            open_xml_once: std::env::var("FXD_XML").ok().as_deref() == Some("1"),
         };
         app.startup_sample();
         app
@@ -201,48 +212,128 @@ impl DesignerApp {
     }
 
     fn open_doc(&mut self) {
+        // Open is for .fxd designs; plain XML files come in via Import XML
         let picked = rfd::FileDialog::new()
-            .set_title("Open a Fola XML design")
-            .add_filter("Fola XML design (*.fxd)", &["fxd"])
-            .add_filter("XML file", &["xml"])
+            .set_title("Open a Fola design (.fxd)")
+            .add_filter("Fola design (*.fxd)", &["fxd"])
             .pick_file();
         let Some(path) = picked else { return };
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let outcome = crate::xml::load_fxd(&text);
-                match outcome.design {
-                    Some(design) => {
-                        self.push_undo();
-                        self.design = design;
-                        self.selection.clear();
-                        self.path = Some(path);
-                        self.dirty = false;
-                        self.playback = None;
-                        self.status = format!(
-                            "Opened {} ({})",
-                            self.path.as_ref().unwrap().display(),
-                            if outcome.diagnostics.is_empty() {
-                                "no warnings".to_string()
-                            } else {
-                                format!("{} warning(s)", outcome.diagnostics.len())
-                            }
-                        );
-                        if !outcome.diagnostics.is_empty() {
-                            self.xml_text = text;
-                            self.xml_report = ui::format_diagnostics(&outcome.diagnostics);
-                            self.show_xml = true;
+                if let Some(design) = outcome.design {
+                    self.push_undo();
+                    self.design = design;
+                    self.selection.clear();
+                    self.path = Some(path.clone());
+                    self.dirty = false;
+                    self.playback = None;
+                    self.status = format!(
+                        "Opened {}{}",
+                        path.display(),
+                        if outcome.diagnostics.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" - {} warning(s)", outcome.diagnostics.len())
                         }
-                    }
-                    None => {
-                        // keep it as a pure examination
-                        self.xml_text = text;
-                        self.xml_report = ui::format_diagnostics(&outcome.diagnostics);
-                        self.show_xml = true;
-                        self.status = "Opened XML in the examiner (not a .fxd design)".into();
-                    }
+                    );
+                } else {
+                    // not a .fxd design: report it instead of dumping the text
+                    // into the examiner - plain XML belongs in File > Import XML
+                    self.status = format!("{} is not a .fxd design", path.display());
+                    self.error_message = Some(format!(
+                        "Could not open {}.\n\n{}\n\nA .fxd design must start with an <FXD> \
+                         element. To load a plain XML UI file, use File > Import XML.",
+                        path.display(),
+                        ui::format_diagnostics(&outcome.diagnostics),
+                    ));
                 }
             }
-            Err(err) => self.status = format!("Could not read file: {err}"),
+            Err(err) => {
+                self.status = format!("Could not read file: {err}");
+                self.error_message = Some(format!("Could not read {}: {err}", path.display()));
+            }
+        }
+    }
+
+    /// Import a plain `.xml` UI file: try to load it as a design and open it
+    /// on the canvas (the same way a `.fxd` opens - it never lands in the
+    /// examiner).
+    fn import_xml(&mut self) {
+        let picked = rfd::FileDialog::new()
+            .set_title("Import XML UI file")
+            .add_filter("XML file (*.xml)", &["xml"])
+            .pick_file();
+        let Some(path) = picked else { return };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                self.status = format!("Could not read file: {err}");
+                self.error_message = Some(format!("Could not read {}: {err}", path.display()));
+                return;
+            }
+        };
+        let outcome = crate::xml::load_any(&text);
+        let Some(mut design) = outcome.design else {
+            self.status = format!("Could not import {} as a design", path.display());
+            self.error_message = Some(format!(
+                "Could not import {}.\n\n{}",
+                path.display(),
+                ui::format_diagnostics(&outcome.diagnostics),
+            ));
+            return;
+        };
+        // a design without a name inherits the file's
+        if design.name == "Untitled" {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                design.name = stem.to_string();
+            }
+        }
+        let warnings = outcome.diagnostics.len();
+        let n_elements = design.elements.len();
+        self.push_undo();
+        self.design = design;
+        self.selection.clear();
+        // an imported file is not a saved document yet - Save asks for a .fxd
+        self.path = None;
+        self.dirty = true;
+        self.playback = None;
+        self.status = format!(
+            "Imported {} - {n_elements} element(s){}",
+            path.display(),
+            if warnings == 0 {
+                String::new()
+            } else {
+                format!(" - {warnings} warning(s)")
+            }
+        );
+    }
+
+    /// Export the current design as a plain `.xml` file.
+    pub fn export_xml(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Export design as XML")
+            .add_filter("XML file (*.xml)", &["xml"])
+            .set_file_name(format!("{}.xml", self.design.name));
+        if let Some(dir) = std::env::current_dir().ok() {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(picked) = dialog.save_file() else {
+            return;
+        };
+        // always write with the .xml extension
+        let path = match picked.extension().and_then(|e| e.to_str()) {
+            Some("xml") => picked,
+            Some(_) => picked.with_extension("xml"),
+            None => PathBuf::from(format!("{}.xml", picked.display())),
+        };
+        let xml = crate::xml::save_fxd(&self.design);
+        match std::fs::write(&path, &xml) {
+            Ok(()) => self.status = format!("Exported {}", path.display()),
+            Err(err) => {
+                self.status = format!("Could not export: {err}");
+                self.error_message = Some(format!("Could not export {}: {err}", path.display()));
+            }
         }
     }
 
@@ -256,8 +347,8 @@ impl DesignerApp {
 
     fn save_doc_as(&mut self) {
         let mut dialog = rfd::FileDialog::new()
-            .set_title("Save Fola XML design")
-            .add_filter("Fola XML design (*.fxd)", &["fxd"])
+            .set_title("Save a Fola design (.fxd)")
+            .add_filter("Fola design (*.fxd)", &["fxd"])
             .set_file_name(format!("{}.fxd", self.design.name));
         if let Some(dir) = std::env::current_dir().ok() {
             dialog = dialog.set_directory(dir);
@@ -459,7 +550,9 @@ impl DesignerApp {
             .map(|e| e.name.clone())
             .unwrap_or_else(|| "Component".into());
         if let Some(cid) = self.design.add_component(&name, &group_id) {
-            let abs = self.design.abs_rect(self.design.elem(&group_id).expect("group"));
+            let abs = self
+                .design
+                .abs_rect(self.design.elem(&group_id).expect("group"));
             self.design.remove(&[group_id]);
             let mut inst = Element::new(ElementKind::Instance);
             inst.name = name;
@@ -480,17 +573,21 @@ impl DesignerApp {
         let inst = self
             .selection
             .iter()
-            .find(|id| {
-                self.design.elem(id).map(|e| e.kind) == Some(ElementKind::Instance)
-            })
+            .find(|id| self.design.elem(id).map(|e| e.kind) == Some(ElementKind::Instance))
             .cloned();
         let Some(iid) = inst else {
             self.status = "Select an instance to detach".into();
             return;
         };
-        let Some(instance) = self.design.elem(&iid).cloned() else { return };
-        let Some(cid) = instance.component.clone() else { return };
-        let Some(comp) = self.design.component(&cid).cloned() else { return };
+        let Some(instance) = self.design.elem(&iid).cloned() else {
+            return;
+        };
+        let Some(cid) = instance.component.clone() else {
+            return;
+        };
+        let Some(comp) = self.design.component(&cid).cloned() else {
+            return;
+        };
         self.push_undo();
         let mut group = Element::new(ElementKind::Group);
         group.name = comp.name.clone();
@@ -547,7 +644,9 @@ impl DesignerApp {
 
     /// Drop the armed library component at `world`.
     pub fn drop_placement(&mut self, world: egui::Pos2) {
-        let Some(placement) = self.placement.take() else { return };
+        let Some(placement) = self.placement.take() else {
+            return;
+        };
         self.push_undo();
         match placement {
             Placement::Library(index) => {
@@ -559,7 +658,9 @@ impl DesignerApp {
                 let _ = id;
             }
             Placement::Component(cid) => {
-                let Some(comp) = self.design.component(&cid).cloned() else { return };
+                let Some(comp) = self.design.component(&cid).cloned() else {
+                    return;
+                };
                 let mut inst = Element::new(ElementKind::Instance);
                 inst.name = comp.name.clone();
                 inst.component = Some(cid);
@@ -576,7 +677,12 @@ impl DesignerApp {
     }
 
     /// Place a template as a group at `at`; returns the group id.
-    pub fn place_template(&mut self, t: &library::ComponentTemplate, at: egui::Pos2, name: &str) -> String {
+    pub fn place_template(
+        &mut self,
+        t: &library::ComponentTemplate,
+        at: egui::Pos2,
+        name: &str,
+    ) -> String {
         let mut group = Element::new(ElementKind::Group);
         group.name = name.to_string();
         group.x = at.x;
@@ -609,7 +715,9 @@ impl DesignerApp {
     }
 
     pub fn place_component_at_center(&mut self, cid: &str) {
-        let Some(comp) = self.design.component(cid).cloned() else { return };
+        let Some(comp) = self.design.component(cid).cloned() else {
+            return;
+        };
         self.push_undo();
         let mut inst = Element::new(ElementKind::Instance);
         inst.name = comp.name.clone();
@@ -651,7 +759,10 @@ impl DesignerApp {
             self.status = "No animations to play".into();
             return;
         }
-        self.playback = Some(Playback { start: std::time::Instant::now(), loop_all: true });
+        self.playback = Some(Playback {
+            start: std::time::Instant::now(),
+            loop_all: true,
+        });
         self.status = "Playing animations".into();
     }
 
@@ -675,9 +786,7 @@ impl DesignerApp {
                 _ => t,
             };
             for (prop, v) in a.sample(span) {
-                map.entry(a.target.clone())
-                    .or_default()
-                    .push((prop, v));
+                map.entry(a.target.clone()).or_default().push((prop, v));
             }
         }
         self.anim_overrides = Some(map);
@@ -702,8 +811,10 @@ impl DesignerApp {
         match cmd {
             Command::New => self.new_doc(),
             Command::Open => self.open_doc(),
+            Command::Import => self.import_xml(),
             Command::Save => self.save_doc(),
             Command::SaveAs => self.save_doc_as(),
+            Command::Export => self.export_xml(),
             Command::Undo => self.undo(),
             Command::Redo => self.redo(),
             Command::Delete => self.delete_selection(),
@@ -759,6 +870,20 @@ impl DesignerApp {
             }
             if ctrl && !shift && pressed(&K::O) {
                 commands.push(Command::Open);
+            }
+            if ctrl && !shift && pressed(&K::I) {
+                commands.push(Command::Import);
+            }
+            if ctrl && !shift && pressed(&K::E) {
+                // toggle the examiner popup and refresh it from the design
+                self.show_xml = !self.show_xml;
+                if self.show_xml {
+                    self.xml_text = crate::xml::save_fxd(&self.design);
+                    self.xml_report.clear();
+                }
+            }
+            if ctrl && shift && pressed(&K::E) {
+                commands.push(Command::Export);
             }
             if ctrl && pressed(&K::N) {
                 commands.push(Command::New);
@@ -876,6 +1001,16 @@ impl DesignerApp {
 
 impl eframe::App for DesignerApp {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if self.autoplay_once {
+            self.autoplay_once = false;
+            self.play_all();
+        }
+        if self.open_xml_once {
+            self.open_xml_once = false;
+            self.show_xml = true;
+            self.xml_text = crate::xml::save_fxd(&self.design);
+            self.xml_report.clear();
+        }
         // panel order: menu (top), left, right, bottom (timeline), canvas last
         let ctx = root.ctx().clone();
         ui::menubar::show(self, root);
@@ -885,6 +1020,7 @@ impl eframe::App for DesignerApp {
         canvas::show(self, root);
         ui::xmlview::show(self, &ctx);
         ui::about::show(self, &ctx);
+        ui::error_popup(self, &ctx);
 
         self.handle_shortcuts(&ctx);
 
@@ -911,9 +1047,21 @@ impl eframe::App for DesignerApp {
                     .filter(|a| a.enabled)
                     .map(|a| a.duration() + a.delay_ms)
                     .fold(0.0f32, f32::max);
-                if self.playback.as_ref().map(|p| p.elapsed_ms()).unwrap_or(0.0) > total + 50.0 {
+                if self
+                    .playback
+                    .as_ref()
+                    .map(|p| p.elapsed_ms())
+                    .unwrap_or(0.0)
+                    > total + 50.0
+                {
                     // hold the final frame briefly, then stop
-                    if self.playback.as_ref().map(|p| p.elapsed_ms()).unwrap_or(0.0) > total + 600.0 {
+                    if self
+                        .playback
+                        .as_ref()
+                        .map(|p| p.elapsed_ms())
+                        .unwrap_or(0.0)
+                        > total + 600.0
+                    {
                         self.playback = None;
                         self.anim_overrides = None;
                     }
@@ -949,10 +1097,13 @@ mod tests {
             show_xml: false,
             xml_text: String::new(),
             xml_report: String::new(),
+            error_message: None,
             show_about: false,
             selected_animation: None,
             inspector_xml_tab: false,
             commands: vec![],
+            autoplay_once: false,
+            open_xml_once: false,
         };
         let mut a = Element::new(ElementKind::Rect);
         a.x = 100.0;
