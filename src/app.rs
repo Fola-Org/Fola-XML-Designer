@@ -327,7 +327,7 @@ impl DesignerApp {
             Some(_) => picked.with_extension("xml"),
             None => PathBuf::from(format!("{}.xml", picked.display())),
         };
-        let xml = crate::xml::save_fxd(&self.design);
+        let xml = crate::xml::save_xml_export(&self.design);
         match std::fs::write(&path, &xml) {
             Ok(()) => self.status = format!("Exported {}", path.display()),
             Err(err) => {

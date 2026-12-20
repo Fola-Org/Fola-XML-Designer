@@ -6,14 +6,19 @@ use crate::app::{Command, DesignerApp};
 use crate::canvas::Tool;
 
 pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
-    egui::Panel::top("menubar").show(ui, |ui| {
-        ui.add_space(2.0);
-        menu_buttons(app, ui);
-        ui.add_space(3.0);
-        toolbar(app, ui);
-    });
-    egui::Panel::bottom("statusbar").show(ui, |ui| {
-        ui.horizontal(|ui| {
+    egui::Panel::top("menubar")
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 8)))
+        .show(ui, |ui| {
+            ui.add_space(2.0);
+            menu_buttons(app, ui);
+            ui.add_space(8.0);
+            toolbar(app, ui);
+            ui.add_space(2.0);
+        });
+    egui::Panel::bottom("statusbar")
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 6)))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
             ui.label(
                 RichText::new(if app.dirty {
                     "\u{25cf} unsaved"

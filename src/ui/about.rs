@@ -9,21 +9,31 @@ pub fn show(app: &mut DesignerApp, ctx: &Context) {
         return;
     }
     let mut open = app.show_about;
-    egui::Window::new("About")
+    egui::Window::new("About Fola XML Designer")
         .open(&mut open)
-        .default_size([420.0, 340.0])
+        .default_size([520.0, 420.0])
+        .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(24)).corner_radius(16.0))
         .show(ctx, |ui| {
-            ui.heading("Fola XML Designer");
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.heading(egui::RichText::new("Fola XML Designer").size(28.0).strong().color(app.theme.accent));
             ui.label(
                 egui::RichText::new(
-                    "A Material 3 Expressive UI design program: design in XML, animate in XML, \
-                     edit on a Figma-style canvas. Projects are .fxd files; import/export \
-                     designs as plain .xml files.",
+                    "A Material 3 Expressive UI design tool for building, animating, and exporting XML-driven interfaces."
+                )
+                .color(app.theme.text)
+                .size(14.0),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Projects are saved as .fxd files. You can import existing XML screens and export artboard-relative XML for FolaMC workflows."
                 )
                 .weak(),
             );
-            ui.add_space(8.0);
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
             ui.collapsing("Keyboard shortcuts", |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
                 for (k, v) in [
                     ("V / M", "Move tool"),
                     ("H", "Hand tool (hold Space to pan)"),
@@ -43,29 +53,25 @@ pub fn show(app: &mut DesignerApp, ctx: &Context) {
                     ("Del / Esc", "Delete / deselect"),
                 ] {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(k).strong().monospace());
-                        ui.label(v);
+                        ui.label(egui::RichText::new(k).strong().monospace().color(app.theme.text));
+                        ui.label(egui::RichText::new(v).color(app.theme.faint_text));
                     });
                 }
             });
             ui.collapsing("The .fxd format", |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "Root <FXD> with <Design>, <Motion>, <Components>, <Elements> and \
-                         <Animate> entries. Colors are M3 roles (tonal=\"PRIMARY\"), text uses \
-                         type roles (role=\"DisplayLarge\"), animations use from:to spans along \
-                         FolaMC's expressive motion tokens. See docs/XML_SPEC.md.",
+                        "Root <FXD> with <Design>, <Motion>, <Components>, <Elements> and <Animate> entries. Colors are M3 roles (tonal=\"PRIMARY\"), text uses type roles (role=\"DisplayLarge\"), and animations use from:to spans along FolaMC expressive motion tokens."
                     )
                     .weak()
                     .small(),
                 );
             });
-            ui.add_space(8.0);
+            ui.add_space(4.0);
+            ui.separator();
             ui.label(
                 egui::RichText::new(
-                    "Design language: Material 3 Expressive, tokens matched to FolaMC's \
-                     gpui-kit-material scheme data (MIT, (c) 2025 floor) resolved from Google \
-                     Material 3. Bold font: Liberation Sans (SIL OFL).",
+                    "Design language: Material 3 Expressive. Bold font: Liberation Sans (SIL OFL)."
                 )
                 .weak()
                 .small(),

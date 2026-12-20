@@ -11,31 +11,36 @@ use crate::typography::TYPE_ROLES;
 pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
     egui::Panel::right("right_panel")
         .resizable(true)
-        .default_size(312.0)
-        .min_size(240.0)
+        .default_size(320.0)
+        .min_size(260.0)
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(16, 12)))
         .show(ui, |ui| {
             // tab strip: Design | XML
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 let design_tab = !app.inspector_xml_tab;
-                if ui
-                    .add(egui::Button::new(RichText::new("Design").strong()).selected(design_tab))
-                    .clicked()
-                {
+                let design_btn = egui::Button::new(RichText::new("Design").strong())
+                    .selected(design_tab)
+                    .corner_radius(10.0);
+                if ui.add(design_btn).clicked() {
                     app.inspector_xml_tab = false;
                 }
-                if ui
-                    .add(egui::Button::new(RichText::new("XML").strong()).selected(app.inspector_xml_tab))
-                    .clicked()
-                {
+                let xml_btn = egui::Button::new(RichText::new("XML").strong())
+                    .selected(app.inspector_xml_tab)
+                    .corner_radius(10.0);
+                if ui.add(xml_btn).clicked() {
                     app.inspector_xml_tab = true;
                 }
             });
+            ui.add_space(8.0);
             ui.separator();
+            ui.add_space(8.0);
             egui::ScrollArea::vertical()
                 .id_salt("inspector_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
                     if app.inspector_xml_tab {
                         xml_tab(app, ui);
                     } else {
@@ -432,8 +437,29 @@ fn element_section(app: &mut DesignerApp, ui: &mut egui::Ui, id: &str) {
         );
         if tr.changed() {
             app.push_undo();
+            let (font_size, line_h, bold) = app
+                .design
+                .elem(id)
+                .map(|el| app.design.text_metrics(el))
+                .unwrap_or((16.0, 22.0, false));
+            let family = if bold {
+                egui::FontFamily::Name("Bold".into())
+            } else {
+                egui::FontFamily::Proportional
+            };
+            let font_id = egui::FontId::new(font_size, family);
+            let wrap_width = app.design.elem(id).map(|el| el.w.max(24.0)).unwrap_or(220.0);
+            let galley = ui.painter().layout(text.clone(), font_id, egui::Color32::WHITE, wrap_width);
+            let needed_h = galley.size().y.max(line_h).ceil();
             if let Some(el) = app.design.elem_mut(id) {
                 el.text = text.clone();
+                if el.h < needed_h {
+                    el.h = needed_h;
+                }
+                // Keep a sensible minimum width for very small text boxes.
+                if el.w < 24.0 {
+                    el.w = 24.0;
+                }
             }
             app.dirty = true;
         }

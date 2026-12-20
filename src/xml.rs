@@ -569,9 +569,30 @@ fn collect_element(
     diag: &mut Vec<Diagnostic>,
     design: &mut Design,
 ) {
-    if let Some(mut el) = element_from_node(node, parent, diag, design) {
-        let id = design.add(el.clone(), parent);
-        el.id = id.clone();
+    if let Some(el) = element_from_node(node, parent, diag, design) {
+        let id = design.add(el, parent);
+        let parent_id = Some(id);
+        for child in &node.children {
+            collect_element(child, parent_id.as_deref(), diag, design);
+        }
+    } else if !node.children.is_empty() {
+        // Unknown container: preserve its children by importing it as a group.
+        let mut group = Element::new(ElementKind::Group);
+        group.parent = parent.map(|s| s.to_string());
+        group.id = tree_attr(node, "id").unwrap_or_default();
+        group.name = tree_attr(node, "name").unwrap_or_else(|| node.tag.clone());
+        group.x = tree_num(node, "x", diag).or_else(|| tree_num(node, "left", diag)).unwrap_or(0.0);
+        group.y = tree_num(node, "y", diag).or_else(|| tree_num(node, "top", diag)).unwrap_or(0.0);
+        group.w = tree_num(node, "w", diag).or_else(|| tree_num(node, "width", diag)).unwrap_or(group.w);
+        group.h = tree_num(node, "h", diag).or_else(|| tree_num(node, "height", diag)).unwrap_or(group.h);
+        if let Some(v) = tree_attr(node, "tonal").or_else(|| tree_attr(node, "fill")).or_else(|| tree_attr(node, "background")) {
+            group.fill = ColorRef::parse(&v);
+        }
+        let id = design.add(group, parent);
+        diag.push(Diagnostic::new(
+            format!("mapped unknown container <{}> as <Group>", node.tag),
+            0,
+        ));
         let parent_id = Some(id);
         for child in &node.children {
             collect_element(child, parent_id.as_deref(), diag, design);
@@ -585,6 +606,42 @@ fn collect_element(
     }
 }
 
+fn fallback_kind_for_tag(tag: &str, node: &XmlNode) -> Option<ElementKind> {
+    let lower = tag.to_ascii_lowercase();
+    match lower.as_str() {
+        "text" | "label" | "textblock" | "string" => Some(ElementKind::Text),
+        "image" | "img" | "icon" | "bitmap" => Some(ElementKind::Image),
+        "line" | "divider" | "separator" => Some(ElementKind::Line),
+        "ellipse" | "circle" | "oval" => Some(ElementKind::Ellipse),
+        "group" | "frame" | "layer" | "canvas" | "container" | "panel" | "box" | "row"
+        | "column" | "stack" | "vstack" | "hstack" | "zstack" | "screen" | "view"
+        | "layout" | "window" | "surface" => Some(ElementKind::Group),
+        "rect" | "rectangle" | "button" | "card" | "input" | "textfield" | "field"
+        | "chip" | "badge" | "shape" => Some(ElementKind::Rect),
+        _ => {
+            if !node.children.is_empty() {
+                Some(ElementKind::Group)
+            } else if tree_attr(node, "text").is_some() || !node.text.trim().is_empty() {
+                Some(ElementKind::Text)
+            } else if tree_attr(node, "src").is_some() || tree_attr(node, "image").is_some() {
+                Some(ElementKind::Image)
+            } else if tree_attr(node, "x").is_some()
+                || tree_attr(node, "y").is_some()
+                || tree_attr(node, "w").is_some()
+                || tree_attr(node, "h").is_some()
+                || tree_attr(node, "width").is_some()
+                || tree_attr(node, "height").is_some()
+                || tree_attr(node, "left").is_some()
+                || tree_attr(node, "top").is_some()
+            {
+                Some(ElementKind::Rect)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// Node -> Element (children handled by the caller).
 fn element_from_node(
     node: &XmlNode,
@@ -592,16 +649,35 @@ fn element_from_node(
     diag: &mut Vec<Diagnostic>,
     design: &mut Design,
 ) -> Option<Element> {
-    let kind = ElementKind::from_tag(&node.tag)?;
+    let (kind, mapped) = match ElementKind::from_tag(&node.tag) {
+        Some(k) => (k, false),
+        None => (fallback_kind_for_tag(&node.tag, node)?, true),
+    };
+    if mapped {
+        diag.push(Diagnostic::new(
+            format!("mapped unknown element <{}> as <{}>", node.tag, kind.tag()),
+            0,
+        ));
+    }
     if let Some(p) = parent {
         let _ = p;
     }
     let mut e = Element::new(kind);
     e.parent = parent.map(|s| s.to_string());
     e.id = tree_attr(node, "id").unwrap_or_default();
-    e.name = tree_attr(node, "name").unwrap_or_else(|| kind.tag().to_string());
-    e.x = tree_num(node, "x", diag).unwrap_or(0.0);
-    e.y = tree_num(node, "y", diag).unwrap_or(0.0);
+    e.name = tree_attr(node, "name").unwrap_or_else(|| {
+        if mapped {
+            node.tag.clone()
+        } else {
+            kind.tag().to_string()
+        }
+    });
+    e.x = tree_num(node, "x", diag)
+        .or_else(|| tree_num(node, "left", diag))
+        .unwrap_or(0.0);
+    e.y = tree_num(node, "y", diag)
+        .or_else(|| tree_num(node, "top", diag))
+        .unwrap_or(0.0);
     e.z = tree_int(node, "z", diag).unwrap_or(0);
     e.w = tree_num(node, "w", diag)
         .or_else(|| tree_num(node, "width", diag))
@@ -756,6 +832,15 @@ fn animation_from_node(
 
 /// Serialize a design to pretty-printed XML with a UTF-8 declaration.
 pub fn save_fxd(design: &Design) -> String {
+    save_fxd_impl(design, false)
+}
+
+/// Export design as XML with artboard-relative coordinates for all elements.
+pub fn save_xml_export(design: &Design) -> String {
+    save_fxd_impl(design, true)
+}
+
+fn save_fxd_impl(design: &Design, export_abs: bool) -> String {
     let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
     let _ = w.write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)));
     let mut root = BytesStart::new("FXD");
@@ -809,7 +894,7 @@ pub fn save_fxd(design: &Design) -> String {
             c.push_attribute(("height", comp.height.to_string().as_str()));
             let _ = w.write_event(Event::Start(c));
             for el in &comp.elements {
-                write_element(&mut w, el, design, &comp.elements);
+                write_element(&mut w, el, design, &comp.elements, export_abs);
             }
             let _ = w.write_event(Event::End(BytesEnd::new("Component")));
         }
@@ -819,9 +904,16 @@ pub fn save_fxd(design: &Design) -> String {
     // <Elements>
     if !design.elements.is_empty() {
         let _ = w.write_event(Event::Start(BytesStart::new("Elements")));
-        for el in &design.elements {
-            if el.parent.is_none() {
-                write_element_tree(&mut w, el, design);
+        if export_abs {
+            // Export as a flat list with artboard-relative coordinates.
+            for el in &design.elements {
+                write_element(&mut w, el, design, &design.elements, true);
+            }
+        } else {
+            for el in &design.elements {
+                if el.parent.is_none() {
+                    write_element_tree(&mut w, el, design);
+                }
             }
         }
         let _ = w.write_event(Event::End(BytesEnd::new("Elements")));
@@ -858,17 +950,23 @@ pub fn save_fxd(design: &Design) -> String {
 }
 
 fn write_element_tree(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design) {
-    write_element(w, el, design, &design.elements);
+    write_element(w, el, design, &design.elements, false);
 }
 
-fn write_element(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design, pool: &[Element]) {
+fn write_element(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design, pool: &[Element], export_abs: bool) {
     let mut tag = BytesStart::new(el.kind.tag());
     tag.push_attribute(("id", el.id.as_str()));
     if el.name != el.kind.tag() {
         tag.push_attribute(("name", el.name.as_str()));
     }
-    tag.push_attribute(("x", fmt(el.x).as_str()));
-    tag.push_attribute(("y", fmt(el.y).as_str()));
+    let (x, y) = if export_abs {
+        let p = design.abs_pos(&el.id);
+        (p.x, p.y)
+    } else {
+        (el.x, el.y)
+    };
+    tag.push_attribute(("x", fmt(x).as_str()));
+    tag.push_attribute(("y", fmt(y).as_str()));
     if el.z != 0 {
         tag.push_attribute(("z", el.z.to_string().as_str()));
     }
@@ -955,7 +1053,7 @@ fn write_element(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design, pool: &
                 .iter()
                 .filter(|c| c.parent.as_deref() == Some(el.id.as_str()))
             {
-                write_element(w, child, design, pool);
+                write_element(w, child, design, pool, export_abs);
             }
             let _ = w.write_event(Event::End(BytesEnd::new("Group")));
             return;
@@ -983,7 +1081,7 @@ fn fmt(v: f32) -> String {
 /// Serialize just one element subtree (the inspector's XML tab).
 pub fn element_to_xml(el: &Element, design: &Design) -> String {
     let mut w = Writer::new_with_indent(Vec::new(), b' ', 2);
-    write_element(&mut w, el, design, &design.elements);
+    write_element(&mut w, el, design, &design.elements, false);
     String::from_utf8(w.into_inner()).unwrap_or_default()
 }
 

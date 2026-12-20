@@ -12,11 +12,12 @@ use crate::library;
 pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
     egui::Panel::left("left_panel")
         .resizable(true)
-        .default_size(248.0)
-        .min_size(200.0)
+        .default_size(264.0)
+        .min_size(220.0)
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 10)))
         .show(ui, |ui| {
             egui::Panel::top("left_top")
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(8, 6)))
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 6)))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -31,14 +32,16 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
                             },
                         );
                     });
+                    ui.add_space(6.0);
                 });
             egui::Panel::bottom("left_bottom")
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(8, 6)))
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 6)))
                 .show(ui, |ui| {
+                    ui.add_space(6.0);
                     library_panel(app, ui);
                 });
             egui::CentralPanel::default()
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(8, 0)))
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 0)))
                 .show(ui, |ui| {
                     layers_tree(app, ui);
                 });
