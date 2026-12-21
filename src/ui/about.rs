@@ -12,7 +12,7 @@ pub fn show(app: &mut DesignerApp, ctx: &Context) {
     egui::Window::new("About Fola XML Designer")
         .open(&mut open)
         .default_size([520.0, 420.0])
-        .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(24)).corner_radius(16.0))
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(24)).corner_radius(16))
         .show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.heading(egui::RichText::new("Fola XML Designer").size(28.0).strong().color(app.theme.accent));

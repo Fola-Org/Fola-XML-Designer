@@ -659,9 +659,6 @@ fn element_from_node(
             0,
         ));
     }
-    if let Some(p) = parent {
-        let _ = p;
-    }
     let mut e = Element::new(kind);
     e.parent = parent.map(|s| s.to_string());
     e.id = tree_attr(node, "id").unwrap_or_default();

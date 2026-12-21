@@ -22,13 +22,13 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
                 let design_tab = !app.inspector_xml_tab;
                 let design_btn = egui::Button::new(RichText::new("Design").strong())
                     .selected(design_tab)
-                    .corner_radius(10.0);
+                    .corner_radius(10);
                 if ui.add(design_btn).clicked() {
                     app.inspector_xml_tab = false;
                 }
                 let xml_btn = egui::Button::new(RichText::new("XML").strong())
                     .selected(app.inspector_xml_tab)
-                    .corner_radius(10.0);
+                    .corner_radius(10);
                 if ui.add(xml_btn).clicked() {
                     app.inspector_xml_tab = true;
                 }
