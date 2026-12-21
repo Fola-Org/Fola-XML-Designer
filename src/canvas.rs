@@ -17,6 +17,12 @@ use crate::shapes::{
     squircle_outline, star_outline,
 };
 
+/// Shape kinds whose outlines are simple radial rings: a center fan fills
+/// them cleanly, avoiding crossing ear-clip diagonals.
+fn is_radial_shape(kind: ElementKind) -> bool {
+    matches!(kind, ElementKind::Cookie | ElementKind::Burst)
+}
+
 /// Selection blue (the Figma family of canvas accents).
 const SEL: Color32 = Color32::from_rgb(0x53, 0x8b, 0xff);
 /// Smart-guide red.
@@ -1086,7 +1092,11 @@ pub fn paint_element(p: &mut PaintCtx, e: &Element, offset: Pos2, alpha_chain: f
                 ElementKind::Star => star_outline(world, e.sides),
                 _ => polygon_outline(world, e.sides),
             };
-            paint_outline(p, &pts, world.center(), rotation, fill, stroke, e.stroke_w);
+            if is_radial_shape(e.kind) {
+                paint_radial_outline(p, &pts, world.center(), rotation, fill, stroke, e.stroke_w);
+            } else {
+                paint_outline(p, &pts, world.center(), rotation, fill, stroke, e.stroke_w);
+            }
         }
     }
 }
@@ -1108,6 +1118,33 @@ fn paint_outline(
     stroke: Option<Color32>,
     stroke_w: f32,
 ) {
+    paint_outline_impl(p, pts, center, rotation, fill, stroke, stroke_w, false)
+}
+
+/// Same as `paint_outline`, but fills a radial ring with a center fan (no
+/// crossing diagonals) for the scalloped/burst shapes.
+fn paint_radial_outline(
+    p: &mut PaintCtx,
+    pts: &[Pos2],
+    center: Pos2,
+    rotation: f32,
+    fill: Option<Color32>,
+    stroke: Option<Color32>,
+    stroke_w: f32,
+) {
+    paint_outline_impl(p, pts, center, rotation, fill, stroke, stroke_w, true)
+}
+
+fn paint_outline_impl(
+    p: &mut PaintCtx,
+    pts: &[Pos2],
+    center: Pos2,
+    rotation: f32,
+    fill: Option<Color32>,
+    stroke: Option<Color32>,
+    stroke_w: f32,
+    radial_fan: bool,
+) {
     let rotated: Vec<Pos2> = if rotation.abs() > 1e-3 {
         pts.iter()
             .map(|q| rotate_point(*q, center, rotation))
@@ -1118,7 +1155,14 @@ fn paint_outline(
     let screen: Vec<Pos2> = rotated.iter().map(|q| p.to_screen(*q)).collect();
     if let Some(f) = fill {
         if screen.len() >= 3 {
-            if is_convex(&screen) {
+            if radial_fan {
+                let c = p.to_screen(center);
+                for i in 0..screen.len() {
+                    let tri = vec![c, screen[i], screen[(i + 1) % screen.len()]];
+                    p.painter
+                        .add(egui::Shape::convex_polygon(tri, f, egui::Stroke::NONE));
+                }
+            } else if is_convex(&screen) {
                 let mut ring = screen.clone();
                 ring.push(screen[0]);
                 p.painter
@@ -1170,8 +1214,11 @@ fn paint_text(p: &mut PaintCtx, e: &Element, offset: Pos2, pos: Pos2, size: Vec2
         (AlignH::Right, AlignV::Center) => egui::Align2::RIGHT_CENTER,
         (AlignH::Right, AlignV::Bottom) => egui::Align2::RIGHT_BOTTOM,
     };
-    let text_pos = anchor.anchor_size(screen.min, galley.size()).min;
-    p.painter.galley(text_pos, galley, color);
+    // Align the laid-out galley inside the text box so centered/right-aligned
+    // labels stay inside their button bounds instead of starting at the box's
+    // left edge.
+    let text_rect = anchor.align_size_within_rect(galley.size(), screen);
+    p.painter.galley(text_rect.min, galley, color);
 }
 
 fn paint_image(

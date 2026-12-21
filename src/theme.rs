@@ -16,14 +16,14 @@ pub struct Theme {
 
 impl Theme {
     pub fn dark() -> Theme {
-        // M3 dark surface containers, slightly cooled for a tool shell
+        // Material 3 Expressive dark purple tonal surfaces
         Theme {
-            canvas_bg: Color32::from_rgb(0x1b, 0x1a, 0x1f),
-            panel_bg: Color32::from_rgb(0x21, 0x1f, 0x26),
-            panel_stroke: Color32::from_rgb(0x38, 0x35, 0x3d),
-            accent: Color32::from_rgb(0xd0, 0xbc, 0xff), // M3 dark primary
+            canvas_bg: Color32::from_rgb(0x14, 0x12, 0x18), // base
+            panel_bg: Color32::from_rgb(0x1d, 0x1b, 0x20),  // panels
+            panel_stroke: Color32::from_rgb(0x3a, 0x36, 0x42),
+            accent: Color32::from_rgb(0xd0, 0xbc, 0xff), // primary accent
             text: Color32::from_rgb(0xe6, 0xe0, 0xe9),
-            faint_text: Color32::from_rgb(0x9e, 0x96, 0xa8),
+            faint_text: Color32::from_rgb(0xa8, 0xa1, 0xb2),
         }
     }
 
@@ -38,13 +38,14 @@ impl Theme {
         visuals.window_fill = self.panel_bg;
         visuals.extreme_bg_color = self.canvas_bg;
         visuals.faint_bg_color = self.panel_bg;
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x2b, 0x29, 0x30);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x2b, 0x29, 0x30); // cards
         visuals.widgets.inactive.fg_stroke.color = self.text;
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x36, 0x34, 0x3b);
-        visuals.widgets.active.bg_fill = Color32::from_rgb(0x49, 0x45, 0x4f);
-        visuals.widgets.open.bg_fill = Color32::from_rgb(0x3a, 0x37, 0x41);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x36, 0x33, 0x3c);
+        visuals.widgets.active.bg_fill = Color32::from_rgb(0x4a, 0x44, 0x55);
+        visuals.widgets.open.bg_fill = Color32::from_rgb(0x33, 0x2f, 0x39);
         visuals.widgets.noninteractive.bg_fill = self.panel_bg;
         visuals.widgets.noninteractive.fg_stroke.color = self.faint_text;
+        visuals.selection.bg_fill = Color32::from_rgb(0x4f, 0x37, 0x86);
         visuals.selection.stroke.color = self.accent;
         visuals.hyperlink_color = self.accent;
         ctx.set_visuals(visuals);

@@ -33,7 +33,9 @@ pub fn error_popup(app: &mut crate::app::DesignerApp, ctx: &egui::Context) {
         .resizable(false)
         .default_size([460.0, 240.0])
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(20)).corner_radius(16))
         .show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(

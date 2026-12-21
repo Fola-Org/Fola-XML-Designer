@@ -12,16 +12,17 @@ use crate::library;
 pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
     egui::Panel::left("left_panel")
         .resizable(true)
-        .default_size(264.0)
-        .min_size(220.0)
-        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 10)))
+        .default_size(260.0)
+        .min_size(240.0)
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(14, 12)))
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
             egui::Panel::top("left_top")
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 6)))
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(2, 4)))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new("Layers").strong().color(app.theme.text),
+                            egui::RichText::new("Layers").strong().size(14.0).color(app.theme.text),
                         );
                         ui.with_layout(
                             egui::Layout::right_to_left(egui::Align::Center),
@@ -32,16 +33,19 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
                             },
                         );
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                 });
             egui::Panel::bottom("left_bottom")
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 6)))
+                .resizable(true)
+                .default_size(300.0)
+                .min_size(190.0)
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(2, 8)))
                 .show(ui, |ui| {
                     ui.add_space(6.0);
                     library_panel(app, ui);
                 });
             egui::CentralPanel::default()
-                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(4, 0)))
+                .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(2, 0)))
                 .show(ui, |ui| {
                     layers_tree(app, ui);
                 });
@@ -60,9 +64,11 @@ fn layers_tree(app: &mut DesignerApp, ui: &mut Ui) {
         .id_salt("layers_scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
             for id in roots {
                 element_row(app, ui, &id, 0.0);
             }
+            ui.add_space(8.0);
         });
 }
 
@@ -172,6 +178,7 @@ fn element_row(app: &mut DesignerApp, ui: &mut Ui, id: &str, indent: f32) {
 fn library_panel(app: &mut DesignerApp, ui: &mut Ui) {
     let mut request_place: Option<Placement> = None;
     let mut place_at_center: Option<Placement> = None;
+    ui.spacing_mut().item_spacing.y = 6.0;
 
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Components").strong().color(app.theme.text));
@@ -244,16 +251,16 @@ fn library_panel(app: &mut DesignerApp, ui: &mut Ui) {
                                     app.placement == Some(Placement::Library(*item_idx));
                                 let item = &library::LIBRARY[*item_idx];
                                 let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::new(104.0, 64.0), Sense::click());
+                                    ui.allocate_exact_size(Vec2::new(104.0, 72.0), Sense::click());
                                 // preview
                                 let t = (item.build)();
                                 let zoom = (96.0 / t.width.max(1.0))
                                     .min(0.5)
-                                    .min(56.0 / t.height.max(1.0));
+                                    .min(52.0 / t.height.max(1.0));
                                 let mut pctx = canvas::PaintCtx {
                                     design: &app.design,
                                     zoom,
-                                    origin: rect.min + Vec2::new(4.0, 4.0),
+                                    origin: rect.min + Vec2::new(4.0, 6.0),
                                     pan: Vec2::ZERO,
                                     painter: ui.painter(),
                                     egui_ctx: ui.ctx(),
@@ -276,10 +283,16 @@ fn library_panel(app: &mut DesignerApp, ui: &mut Ui) {
                                     ),
                                     egui::StrokeKind::Middle,
                                 );
+                                // keep long chip names readable without clipping at the card edge
+                                let shown = if item.name.chars().count() > 17 {
+                                    format!("{}...", item.name.chars().take(14).collect::<String>())
+                                } else {
+                                    item.name.to_string()
+                                };
                                 ui.painter().text(
                                     resp.rect.left_bottom() + Vec2::new(4.0, -4.0),
                                     egui::Align2::LEFT_BOTTOM,
-                                    item.name,
+                                    shown,
                                     egui::FontId::proportional(9.5),
                                     app.theme.faint_text,
                                 );

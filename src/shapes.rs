@@ -2,9 +2,10 @@
 //! soft bursts, stars and polygons - the signature shapes of Material 3
 //! Expressive (the ones FolaMC morphs between on screen transitions).
 //!
-//! All shapes are produced as world-space point outlines. Filling uses ear
-//! clipping into convex triangles, so concave shapes (cookies, bursts, stars)
-//! render correctly with epaint paths (which only fill convex polygons).
+//! All shapes are produced as world-space point outlines. Filling uses a
+//! center fan for the radial rings (cookies/bursts) and ear clipping into
+//! convex triangles for star/polygon shapes, so epaint only receives convex
+//! polygons.
 
 use egui::{Pos2, Rect};
 
@@ -72,77 +73,44 @@ pub fn squircle_outline(rect: Rect, exponent: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// M3 Expressive cookie: a circle of `sides` bulges separated by inward
-/// scallops, built from outward quadratic arcs between the outer vertices.
+/// M3 Expressive cookie: a smooth scalloped circle. The boundary is sampled
+/// as a single polar curve (no crossing triangle fans or jagged ears).
 pub fn cookie_outline(rect: Rect, sides: u8) -> Vec<Pos2> {
     let n = sides.max(3) as usize;
     let c = rect.center();
     let r = rect.width().min(rect.height()) * 0.5;
-    let inner = r * 0.80;
-    let verts: Vec<Pos2> = (0..n)
+    let inner = 0.86;
+    let steps = (n * 16).max(64);
+    (0..steps)
         .map(|i| {
-            let a = i as f32 / n as f32 * std::f32::consts::TAU;
-            Pos2::new(c.x + r * a.cos(), c.y + r * a.sin())
+            let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+            // valleys sit between bulges; a smooth cosine keeps every sample
+            // on one simple, non-self-crossing ring.
+            let wave = (1.0 + (n as f32 * a).cos()) * 0.5;
+            let rr = r * (inner + (1.0 - inner) * wave);
+            Pos2::new(c.x + rr * a.cos(), c.y + rr * a.sin())
         })
-        .collect();
-    let mut pts = Vec::with_capacity(n * 9);
-    for i in 0..n {
-        let v0 = verts[i];
-        let v1 = verts[(i + 1) % n];
-        let mid = Pos2::new((v0.x + v1.x) * 0.5, (v0.y + v1.y) * 0.5);
-        let d = mid - c;
-        let len = d.length();
-        let dir = if len > 1e-6 { d / len } else { egui::Vec2::new(1.0, 0.0) };
-        let ctrl = c + dir * inner; // scallop dips toward the center
-        // sample the quadratic bezier v0 -> ctrl -> v1
-        for s in 0..9 {
-            let t = s as f32 / 9.0;
-            let q = |a: f32, b: f32, cc: f32| (1.0 - t) * (1.0 - t) * a + 2.0 * (1.0 - t) * t * b + t * t * cc;
-            pts.push(Pos2::new(q(v0.x, ctrl.x, v1.x), q(v0.y, ctrl.y, v1.y)));
-        }
-    }
-    pts
+        .collect()
 }
 
 /// M3 Expressive soft burst: `points` soft outward spikes with rounded
-/// valleys between them.
+/// valleys between them. Like the cookie, this is one sampled polar ring so
+/// the filled shape has no crossing lines or triangle artifacts.
 pub fn burst_outline(rect: Rect, points: u8) -> Vec<Pos2> {
     let n = points.max(3) as usize;
     let c = rect.center();
     let r_out = rect.width().min(rect.height()) * 0.5;
-    let r_in = r_out * 0.62;
-    let mut pts = Vec::with_capacity(n * 8);
-    for i in 0..n {
-        let a_spike = (i as f32 / n as f32) * std::f32::consts::TAU;
-        let a_valley = a_spike + std::f32::consts::PI / n as f32;
-        // spike tip (on the outer radius), pulled to a soft point
-        let tip = Pos2::new(c.x + r_out * a_spike.cos(), c.y + r_out * a_spike.sin());
-        let valley = Pos2::new(c.x + r_in * a_valley.cos(), c.y + r_in * a_valley.sin());
-        // spike approach and departure, blended through control points just
-        // inside the tip so the spike reads as soft, not sharp
-        let a0 = a_spike - 0.34 * std::f32::consts::PI / n as f32;
-        let a1 = a_spike + 0.34 * std::f32::consts::PI / n as f32;
-        let p1 = Pos2::new(c.x + r_in * a1.cos(), c.y + r_in * a1.sin());
-        let ctrl0 = Pos2::new(c.x + r_out * a0.cos(), c.y + r_out * a0.sin());
-        let ctrl1 = Pos2::new(c.x + r_out * a1.cos(), c.y + r_out * a1.sin());
-        let q = |a: Pos2, b: Pos2, cc: Pos2, steps: usize| {
-            (1..steps)
-                .map(|s| {
-                    let t = s as f32 / steps as f32;
-                    Pos2::new(
-                        (1.0 - t) * (1.0 - t) * a.x + 2.0 * (1.0 - t) * t * b.x + t * t * cc.x,
-                        (1.0 - t) * (1.0 - t) * a.y + 2.0 * (1.0 - t) * t * b.y + t * t * cc.y,
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
-        pts.extend(q(valley, ctrl0, tip, 6)); // climb into the spike
-        pts.extend(q(tip, ctrl1, p1, 6)); // leave the spike
-        let a_next = (i + 1) as f32 / n as f32 * std::f32::consts::TAU;
-        let next_valley = Pos2::new(c.x + r_in * a_next.cos(), c.y + r_in * a_next.sin());
-        pts.extend(q(p1, valley, next_valley, 5)); // valley to next
-    }
-    pts
+    let inner = 0.72;
+    let steps = (n * 16).max(72);
+    (0..steps)
+        .map(|i| {
+            let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+            // sharpen the crest (power 4) while keeping the valley rounded.
+            let wave = ((1.0 + (n as f32 * a).cos()) * 0.5).powi(4);
+            let rr = r_out * (inner + (1.0 - inner) * wave);
+            Pos2::new(c.x + rr * a.cos(), c.y + rr * a.sin())
+        })
+        .collect()
 }
 
 /// Sharp star outline (`points` spikes, inner radius 0.5).

@@ -7,16 +7,17 @@ use crate::canvas::Tool;
 
 pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
     egui::Panel::top("menubar")
-        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 8)))
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(18, 10)))
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
             ui.add_space(2.0);
             menu_buttons(app, ui);
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             toolbar(app, ui);
             ui.add_space(2.0);
         });
     egui::Panel::bottom("statusbar")
-        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(12, 6)))
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(18, 8)))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
             ui.label(

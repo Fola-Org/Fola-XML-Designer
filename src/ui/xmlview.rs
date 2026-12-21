@@ -24,9 +24,15 @@ pub fn show(app: &mut DesignerApp, ctx: &egui::Context) {
             .with_min_inner_size([460.0, 320.0]),
         |ui, _class| {
             let close_requested = ui.input(|i| i.viewport().close_requested());
-            egui::CentralPanel::default().show(ui, |ui| {
-                content(app, ui);
-            });
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(app.theme.panel_bg)
+                        .inner_margin(egui::Margin::symmetric(20, 16)),
+                )
+                .show(ui, |ui| {
+                    content(app, ui);
+                });
             if close_requested {
                 app.show_xml = false;
             }
@@ -36,6 +42,7 @@ pub fn show(app: &mut DesignerApp, ctx: &egui::Context) {
 
 /// The examiner body (shared by the popup viewport and the embedded fallback).
 fn content(app: &mut DesignerApp, ui: &mut Ui) {
+    ui.spacing_mut().item_spacing.y = 8.0;
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         ui.label(

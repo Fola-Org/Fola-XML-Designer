@@ -891,7 +891,9 @@ fn save_fxd_impl(design: &Design, export_abs: bool) -> String {
             c.push_attribute(("height", comp.height.to_string().as_str()));
             let _ = w.write_event(Event::Start(c));
             for el in &comp.elements {
-                write_element(&mut w, el, design, &comp.elements, export_abs);
+                // Component definitions keep component-local coordinates; only
+                // the placed <Elements> are exported artboard-relative.
+                write_element(&mut w, el, design, &comp.elements, false);
             }
             let _ = w.write_event(Event::End(BytesEnd::new("Component")));
         }
@@ -1044,16 +1046,20 @@ fn write_element(w: &mut Writer<Vec<u8>>, el: &Element, design: &Design, pool: &
             return;
         }
         ElementKind::Group => {
-            // groups nest their children inside the tag
-            let _ = w.write_event(Event::Start(tag));
-            for child in pool
-                .iter()
-                .filter(|c| c.parent.as_deref() == Some(el.id.as_str()))
-            {
-                write_element(w, child, design, pool, export_abs);
+            if !export_abs {
+                // Saved .fxd files keep groups nested with local coordinates.
+                let _ = w.write_event(Event::Start(tag));
+                for child in pool
+                    .iter()
+                    .filter(|c| c.parent.as_deref() == Some(el.id.as_str()))
+                {
+                    write_element(w, child, design, pool, false);
+                }
+                let _ = w.write_event(Event::End(BytesEnd::new("Group")));
+                return;
             }
-            let _ = w.write_event(Event::End(BytesEnd::new("Group")));
-            return;
+            // Flat XML export emits every element once, so groups are empty
+            // tags here and children are written by the top-level loop.
         }
         ElementKind::Image => {
             if let Some(src) = &el.src {
@@ -1297,5 +1303,19 @@ mod tests {
         let out = load_any("<UI><Rect></UI>");
         assert!(out.design.is_none());
         assert!(!out.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn xml_export_is_flat_and_artboard_relative() {
+        let xml = r#"<FXD><Elements>
+            <Group id="g" x="40" y="50" w="100" h="60">
+                <Rect id="child" x="10" y="10" w="20" h="20"/>
+            </Group>
+        </Elements></FXD>"#;
+        let d = load_fxd(xml).design.unwrap();
+        let out = save_xml_export(&d);
+        assert_eq!(out.matches("id=\"child\"").count(), 1, "flat export must not duplicate children");
+        assert!(out.contains("x=\"50\""), "child x should be artboard-relative: {out}");
+        assert!(out.contains("y=\"60\""), "child y should be artboard-relative: {out}");
     }
 }

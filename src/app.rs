@@ -47,6 +47,8 @@ pub struct DesignerApp {
     autoplay_once: bool,
     /// Set from `FXD_XML=1`: open the XML examiner popup on the first frame.
     open_xml_once: bool,
+    /// Fit the whole artboard on the first laid-out frame.
+    fit_once: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +131,7 @@ impl DesignerApp {
         theme.apply(&cc.egui_ctx);
 
         let mut app = DesignerApp {
+            fit_once: true,
             design: Design::new(),
             path: None,
             dirty: false,
@@ -797,11 +800,18 @@ impl DesignerApp {
     pub fn zoom_fit(&mut self) {
         let Some(size) = self.canvas_size else { return };
         let ab = self.design.artboard.rect();
-        let pad = 40.0;
+        let pad = 48.0;
+        // Fit the whole artboard inside the *canvas viewport* (which is
+        // already the space between the left/right panels and timeline), then
+        // center it instead of pinning its top-left with a zero pan.
         let zx = (size.x - pad * 2.0) / ab.width().max(1.0);
         let zy = (size.y - pad * 2.0) / ab.height().max(1.0);
         self.canvas.zoom = zx.min(zy).clamp(canvas::MIN_ZOOM, canvas::MAX_ZOOM);
-        self.canvas.pan = egui::Vec2::ZERO;
+        let fitted = ab.size() * self.canvas.zoom;
+        self.canvas.pan = egui::Vec2::new(
+            (size.x - fitted.x) * 0.5,
+            (size.y - fitted.y) * 0.5,
+        );
         self.status = format!("Zoom {:.0}%", self.canvas.zoom * 100.0);
     }
 
@@ -1011,6 +1021,10 @@ impl eframe::App for DesignerApp {
             self.xml_text = crate::xml::save_fxd(&self.design);
             self.xml_report.clear();
         }
+        if self.fit_once && self.canvas_size.is_some() {
+            self.fit_once = false;
+            self.zoom_fit();
+        }
         // panel order: menu (top), left, right, bottom (timeline), canvas last
         let ctx = root.ctx().clone();
         ui::menubar::show(self, root);
@@ -1104,6 +1118,7 @@ mod tests {
             commands: vec![],
             autoplay_once: false,
             open_xml_once: false,
+            fit_once: false,
         };
         let mut a = Element::new(ElementKind::Rect);
         a.x = 100.0;

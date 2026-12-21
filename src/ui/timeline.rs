@@ -12,8 +12,9 @@ pub fn show(app: &mut DesignerApp, ui: &mut Ui) {
         .resizable(true)
         .default_size(190.0)
         .min_size(140.0)
+        .frame(egui::Frame::new().fill(app.theme.panel_bg).inner_margin(egui::Margin::symmetric(16, 10)))
         .show(ui, |ui| {
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Animations")
