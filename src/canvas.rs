@@ -126,6 +126,10 @@ pub enum DragKind {
         start: Rect,
         parent_pos: Pos2,
         start_screen: Pos2,
+        /// Original local geometry of every descendant of a Group:
+        /// `(id, x, y, w, h)`. Keeping a snapshot makes each drag frame scale
+        /// from the original values instead of compounding on itself.
+        children: Vec<(String, f32, f32, f32, f32)>,
     },
     Draw {
         kind: ElementKind,
@@ -134,6 +138,34 @@ pub enum DragKind {
     Marquee {
         start: Pos2,
     },
+}
+
+type ResizeChild = (String, f32, f32, f32, f32);
+
+/// Snapshot every descendant of `group_id` in its original local geometry.
+fn resize_child_snapshot(design: &Design, group_id: &str) -> Vec<ResizeChild> {
+    design
+        .descendants(group_id)
+        .into_iter()
+        .filter_map(|id| {
+            design
+                .elem(&id)
+                .map(|e| (id, e.x, e.y, e.w, e.h))
+        })
+        .collect()
+}
+
+/// Apply one group resize to all of its descendants, using the snapshot so
+/// repeated drag frames never scale an already-scaled child again.
+fn apply_group_child_scale(design: &mut Design, children: &[ResizeChild], sx: f32, sy: f32) {
+    for (id, x, y, w, h) in children {
+        if let Some(e) = design.elem_mut(id) {
+            e.x = x * sx;
+            e.y = y * sy;
+            e.w = (w * sx).max(1.0);
+            e.h = (h * sy).max(1.0);
+        }
+    }
 }
 
 /// Pending component drop from the library.
@@ -370,6 +402,7 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
             start,
             parent_pos,
             start_screen,
+            children,
         }) => {
             if let Some(cur) = resp.interact_pointer_pos() {
                 let drag = to_world(cur) - to_world(start_screen);
@@ -391,12 +424,20 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
                     bottom = (bottom + drag.y).max(top + 2.0);
                 }
                 let new_rect = Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom));
+                let old_w = start.width().max(1.0);
+                let old_h = start.height().max(1.0);
+                let scale_x = new_rect.width().max(1.0) / old_w;
+                let scale_y = new_rect.height().max(1.0) / old_h;
                 if let Some(e) = app.design.elem_mut(&id) {
                     e.x = new_rect.left() - parent_pos.x;
                     e.y = new_rect.top() - parent_pos.y;
                     e.w = new_rect.width();
                     e.h = new_rect.height();
                 }
+                // A Group's children are stored in the group's local space, so
+                // scaling their x/y/w/h by the same factors keeps every
+                // descendant visually locked to the resized frame.
+                apply_group_child_scale(&mut app.design, &children, scale_x, scale_y);
                 app.dirty = true;
             }
             if resp.dragged_by(egui::PointerButton::Primary) {
@@ -406,6 +447,7 @@ fn handle_input(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context) {
                     start,
                     parent_pos,
                     start_screen,
+                    children,
                 });
             }
         }
@@ -544,6 +586,15 @@ fn on_canvas_pointer(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context
                                 .map(|p| app.design.abs_pos(&p))
                                 .unwrap_or_default();
                             let start_screen = resp.interact_pointer_pos().unwrap_or_default();
+                            let children = if app
+                                .design
+                                .elem(&id)
+                                .map_or(false, |e| e.kind == ElementKind::Group)
+                            {
+                                resize_child_snapshot(&app.design, &id)
+                            } else {
+                                Vec::new()
+                            };
                             app.push_undo();
                             app.canvas.drag = Some(DragKind::Resize {
                                 id,
@@ -551,6 +602,7 @@ fn on_canvas_pointer(app: &mut DesignerApp, resp: &Response, ctx: &egui::Context
                                 start,
                                 parent_pos,
                                 start_screen,
+                                children,
                             });
                         }
                         return;
@@ -1314,5 +1366,50 @@ mod tests {
     #[test]
     fn zoom_bounds_sanity() {
         assert!(MIN_ZOOM < 1.0 && MAX_ZOOM > 1.0);
+    }
+
+    #[test]
+    fn group_resize_scales_all_descendants_from_snapshot() {
+        let mut d = Design::new();
+        let group = d.add(Element::new(ElementKind::Group), None);
+
+        let mut kid = Element::new(ElementKind::Rect);
+        kid.x = 10.0;
+        kid.y = 20.0;
+        kid.w = 40.0;
+        kid.h = 30.0;
+        let kid = d.add(kid, Some(&group));
+
+        let mut nested = Element::new(ElementKind::Group);
+        nested.x = 5.0;
+        nested.y = 6.0;
+        nested.w = 50.0;
+        nested.h = 40.0;
+        let nested = d.add(nested, Some(&group));
+
+        let mut leaf = Element::new(ElementKind::Rect);
+        leaf.x = 1.0;
+        leaf.y = 2.0;
+        leaf.w = 8.0;
+        leaf.h = 1.0;
+        let leaf = d.add(leaf, Some(&nested));
+
+        let snapshot = resize_child_snapshot(&d, &group);
+        apply_group_child_scale(&mut d, &snapshot, 2.0, 0.5);
+
+        let kid = d.elem(&kid).unwrap();
+        assert_eq!((kid.x, kid.y, kid.w, kid.h), (20.0, 10.0, 80.0, 15.0));
+
+        let nested = d.elem(&nested).unwrap();
+        assert_eq!((nested.x, nested.y, nested.w, nested.h), (10.0, 3.0, 100.0, 20.0));
+
+        let leaf = d.elem(&leaf).unwrap();
+        assert_eq!((leaf.x, leaf.y, leaf.w, leaf.h), (2.0, 1.0, 16.0, 1.0));
+
+        // A second frame uses the same snapshot, so it scales from the
+        // original geometry rather than compounding the first scale.
+        apply_group_child_scale(&mut d, &snapshot, 3.0, 2.0);
+        let kid = d.elem(&kid).unwrap();
+        assert_eq!((kid.x, kid.y, kid.w, kid.h), (30.0, 40.0, 120.0, 60.0));
     }
 }

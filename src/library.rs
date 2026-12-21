@@ -69,6 +69,14 @@ pub const LIBRARY: &[LibraryItem] = &[
     // ── Dialogs & sheets ─────────────────────────────────────────────────
     LibraryItem { name: "Dialog", category: "Dialogs & sheets", build: dialog },
     LibraryItem { name: "Bottom Sheet", category: "Dialogs & sheets", build: bottom_sheet },
+    // ── Expressive shapes ────────────────────────────────────────────────
+    LibraryItem { name: "Cookie 9", category: "Expressive shapes", build: cookie_9 },
+    LibraryItem { name: "Cookie 12", category: "Expressive shapes", build: cookie_12 },
+    LibraryItem { name: "Soft Burst 12", category: "Expressive shapes", build: soft_burst_12 },
+    LibraryItem { name: "Flower", category: "Expressive shapes", build: flower },
+    LibraryItem { name: "Squircle", category: "Expressive shapes", build: squircle },
+    LibraryItem { name: "Pill", category: "Expressive shapes", build: pill },
+    LibraryItem { name: "Arch", category: "Expressive shapes", build: arch },
     // ── Basics ───────────────────────────────────────────────────────────
     LibraryItem { name: "Divider", category: "Basics", build: divider },
 ];
@@ -537,6 +545,87 @@ fn divider() -> ComponentTemplate {
     ComponentTemplate { width: 280.0, height: 1.0, elements: vec![e] }
 }
 
+// ── expressive shapes ─────────────────────────────────────────────────────
+
+fn expressive_shape(
+    kind: ElementKind,
+    w: f32,
+    h: f32,
+    role: &str,
+    sides: u8,
+    exponent: f32,
+) -> ComponentTemplate {
+    let mut e = Element::new(kind);
+    e.x = 0.0;
+    e.y = 0.0;
+    e.w = w;
+    e.h = h;
+    e.fill = ColorRef::role(role);
+    if kind.has_sides() {
+        e.sides = sides;
+    }
+    if kind.has_shape_params() {
+        e.exponent = exponent;
+    }
+    ComponentTemplate { width: w, height: h, elements: vec![e] }
+}
+
+fn cookie_9() -> ComponentTemplate {
+    expressive_shape(ElementKind::Cookie, 120.0, 120.0, "primary_container", 9, 4.0)
+}
+
+fn cookie_12() -> ComponentTemplate {
+    expressive_shape(ElementKind::Cookie, 120.0, 120.0, "secondary_container", 12, 4.0)
+}
+
+fn soft_burst_12() -> ComponentTemplate {
+    expressive_shape(ElementKind::Burst, 140.0, 140.0, "tertiary_container", 12, 4.0)
+}
+
+fn squircle() -> ComponentTemplate {
+    expressive_shape(ElementKind::Squircle, 120.0, 120.0, "tertiary_container", 3, 4.0)
+}
+
+fn flower() -> ComponentTemplate {
+    // Six soft petals plus a contrasting center; a group so every part scales
+    // together when the placed shape is resized.
+    let petals = [
+        (37.0, 5.0, 46.0, 46.0, "primary_container"),
+        (65.0, 21.0, 46.0, 46.0, "secondary_container"),
+        (65.0, 53.0, 46.0, 46.0, "primary_container"),
+        (37.0, 69.0, 46.0, 46.0, "secondary_container"),
+        (9.0, 53.0, 46.0, 46.0, "primary_container"),
+        (9.0, 21.0, 46.0, 46.0, "secondary_container"),
+    ];
+    let mut elements = Vec::with_capacity(petals.len() + 1);
+    for (i, (x, y, w, h, role)) in petals.into_iter().enumerate() {
+        let mut petal = ellipse(x, y, w, h, role);
+        petal.name = format!("Petal {}", i + 1);
+        elements.push(petal);
+    }
+    let mut center = ellipse(42.0, 42.0, 36.0, 36.0, "tertiary");
+    center.name = "Flower center".to_string();
+    elements.push(center);
+    ComponentTemplate { width: 120.0, height: 120.0, elements }
+}
+
+fn pill() -> ComponentTemplate {
+    let mut e = rect(0.0, 0.0, 160.0, 80.0, "primary_container");
+    e.name = "Pill".to_string();
+    e.radius = R_FULL;
+    ComponentTemplate { width: 160.0, height: 80.0, elements: vec![e] }
+}
+
+fn arch() -> ComponentTemplate {
+    // A full circular crown overlapped by a straight-sided body reads as the
+    // M3 Expressive arch while staying editable with existing primitives.
+    let mut crown = ellipse(0.0, 0.0, 120.0, 120.0, "secondary_container");
+    crown.name = "Arch crown".to_string();
+    let mut body = rect(0.0, 60.0, 120.0, 100.0, "secondary_container");
+    body.name = "Arch body".to_string();
+    ComponentTemplate { width: 120.0, height: 160.0, elements: vec![crown, body] }
+}
+
 /// Every distinct category, in library order.
 pub fn categories() -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
@@ -571,5 +660,42 @@ mod tests {
         let t = filled_button();
         assert_eq!(t.elements[0].radius, R_FULL);
         assert_eq!(t.elements[1].text, "Filled");
+    }
+
+    #[test]
+    fn expressive_shapes_are_in_the_palette() {
+        for name in [
+            "Cookie 9",
+            "Cookie 12",
+            "Soft Burst 12",
+            "Flower",
+            "Squircle",
+            "Pill",
+            "Arch",
+        ] {
+            assert!(
+                LIBRARY
+                    .iter()
+                    .any(|item| item.name == name && item.category == "Expressive shapes"),
+                "{name} is missing from the expressive shapes palette"
+            );
+        }
+
+        let cookie = LIBRARY.iter().find(|item| item.name == "Cookie 9").unwrap();
+        let t = (cookie.build)();
+        assert_eq!(t.elements[0].kind, ElementKind::Cookie);
+        assert_eq!(t.elements[0].sides, 9);
+
+        let burst = LIBRARY
+            .iter()
+            .find(|item| item.name == "Soft Burst 12")
+            .unwrap();
+        let t = (burst.build)();
+        assert_eq!(t.elements[0].kind, ElementKind::Burst);
+        assert_eq!(t.elements[0].sides, 12);
+
+        let pill = LIBRARY.iter().find(|item| item.name == "Pill").unwrap();
+        let t = (pill.build)();
+        assert_eq!(t.elements[0].radius, R_FULL);
     }
 }
