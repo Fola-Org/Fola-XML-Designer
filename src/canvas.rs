@@ -160,10 +160,10 @@ fn resize_child_snapshot(design: &Design, group_id: &str) -> Vec<ResizeChild> {
 fn apply_group_child_scale(design: &mut Design, children: &[ResizeChild], sx: f32, sy: f32) {
     for (id, x, y, w, h) in children {
         if let Some(e) = design.elem_mut(id) {
-            e.x = x * sx;
-            e.y = y * sy;
-            e.w = (w * sx).max(1.0);
-            e.h = (h * sy).max(1.0);
+            e.x = *x * sx;
+            e.y = *y * sy;
+            e.w = (*w * sx).max(1.0);
+            e.h = (*h * sy).max(1.0);
         }
     }
 }
