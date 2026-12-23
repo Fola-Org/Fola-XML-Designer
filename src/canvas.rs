@@ -1354,6 +1354,8 @@ fn load_texture(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Design;
+    use crate::element::{Element, ElementKind};
 
     #[test]
     fn handles_cover_all_corners_and_edges() {

@@ -640,6 +640,7 @@ pub fn categories() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::element::ElementKind;
 
     #[test]
     fn every_item_builds_valid_elements() {
